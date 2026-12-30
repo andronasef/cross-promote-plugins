@@ -1,0 +1,12 @@
+{
+  "name": "cross-promote-rn-example",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Example demonstrating custom native UI integration using headless cross-promote-rn SDK.",
+  "scripts": {
+    "start": "expo start"
+  },
+  "dependencies": {
+    "cross-promote-rn": "../"
+  }
+}

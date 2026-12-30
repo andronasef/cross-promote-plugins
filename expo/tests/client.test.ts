@@ -1,0 +1,292 @@
+import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
+import {
+  CrossPromote,
+  CrossPromoteClient,
+  MemoryStorage,
+  serializeCache,
+} from '../src/index.js';
+
+describe('cross-promote-rn: CrossPromoteClient & Facade', () => {
+  let storage: MemoryStorage;
+  let originalFetch: typeof globalThis.fetch;
+
+  beforeEach(() => {
+    storage = new MemoryStorage();
+    CrossPromote.reset();
+    originalFetch = globalThis.fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    CrossPromote.reset();
+  });
+
+  it('throws an Error when accessing CrossPromote.client before init', () => {
+    expect(() => CrossPromote.client).toThrow(/not initialized/);
+    expect(CrossPromote.isInitialized).toBe(false);
+  });
+
+  it('initializes the singleton instance cleanly (RN-01)', () => {
+    CrossPromote.init(
+      {
+        baseUrl: 'https://promo.example.com',
+        sourceAppId: 'app_rn_host',
+      },
+      storage
+    );
+
+    expect(CrossPromote.isInitialized).toBe(true);
+    expect(CrossPromote.client.config.sourceAppId).toBe('app_rn_host');
+    expect(CrossPromote.client.config.baseUrl).toBe('https://promo.example.com');
+  });
+
+  it('strictly enforces client-side self-exclusion (RN-04)', async () => {
+    // Mock fetch returning self app and other app
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const urlStr = String(input);
+      if (urlStr.includes('/api/v1/feed')) {
+        return new Response(
+          JSON.stringify({
+            promotions: [
+              {
+                id: 'p_self',
+                campaign_id: 'c_self',
+                target_app_id: 'app_rn_host', // Self!
+                title: 'Host App Self Promo',
+                click_url: 'https://promo.example.com/l/self',
+              },
+              {
+                id: 'p_other',
+                campaign_id: 'c_other',
+                target_app_id: 'app_other_friend', // Other!
+                title: 'Other Portfolio App',
+                click_url: 'https://promo.example.com/l/other',
+              },
+            ],
+          }),
+          {
+            status: 200,
+            headers: { etag: 'etag_rn_123', 'content-type': 'application/json' },
+          }
+        );
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    const client = new CrossPromoteClient(
+      {
+        baseUrl: 'https://promo.example.com',
+        sourceAppId: 'app_rn_host',
+      },
+      storage
+    );
+
+    const promotions = await client.getPromotions({ forceRefresh: true });
+
+    // Self must be filtered out
+    expect(promotions.length).toBe(1);
+    expect(promotions[0].targetAppId).toBe('app_other_friend');
+    expect(promotions[0].title).toBe('Other Portfolio App');
+  });
+
+  it('serves cached promotions immediately and revalidates in background (RN-02, RN-03)', async () => {
+    // Pre-seed storage
+    const preseedData = {
+      cachedAt: Date.now(),
+      etag: 'etag_cached_rn',
+      promotions: [
+        CrossPromoteClient.normalizePromotion({
+          id: 'p_cached',
+          campaign_id: 'c_cached',
+          target_app_id: 'app_target_cached',
+          title: 'Cached RN App',
+          click_url: 'https://example.com/cached',
+        }),
+      ],
+    };
+    storage.setItem('cp_feed_v1_app_rn_host', serializeCache(preseedData));
+
+    let networkCalled = false;
+    let sentIfNoneMatch: string | null = null;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      networkCalled = true;
+      sentIfNoneMatch = (init?.headers as Record<string, string>)?.[
+        'If-None-Match'
+      ] ?? null;
+      // Return 304 Not Modified
+      return new Response(null, { status: 304 });
+    }) as typeof fetch;
+
+    const client = new CrossPromoteClient(
+      {
+        baseUrl: 'https://promo.example.com',
+        sourceAppId: 'app_rn_host',
+      },
+      storage
+    );
+
+    // Initial getPromotions without forceRefresh returns cached data immediately
+    const items = await client.getPromotions();
+    expect(items.length).toBe(1);
+    expect(items[0].title).toBe('Cached RN App');
+
+    // Wait for background SWR revalidation
+    await new Promise((r) => setTimeout(r, 50));
+    expect(networkCalled).toBe(true);
+    expect(sentIfNoneMatch).toBe('etag_cached_rn');
+  });
+
+  it('dispatches telemetry asynchronously without blocking (RN-05)', async () => {
+    const receivedBodies: any[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = String(input);
+      if (urlStr.includes('/api/v1/events')) {
+        if (init?.body) {
+          receivedBodies.push(JSON.parse(String(init.body)));
+        }
+        return new Response(JSON.stringify({ success: true, processed: 1 }), {
+          status: 200,
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    const client = new CrossPromoteClient(
+      {
+        baseUrl: 'https://promo.example.com',
+        sourceAppId: 'app_rn_host',
+        deviceOs: 'ios',
+      },
+      storage
+    );
+
+    client.recordImpression({
+      campaignId: 'c_rn_imp',
+      targetAppId: 'target_app_rn',
+    });
+
+    client.recordClick({
+      campaignId: 'c_rn_click',
+      targetAppId: 'target_app_rn',
+    });
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(receivedBodies.length).toBe(2);
+
+    const impEvent = receivedBodies[0].events[0];
+    expect(impEvent.event_type).toBe('impression');
+    expect(impEvent.campaign_id).toBe('c_rn_imp');
+    expect(impEvent.source_app_id).toBe('app_rn_host');
+    expect(impEvent.target_app_id).toBe('target_app_rn');
+    expect(impEvent.device_os).toBe('ios');
+    expect(impEvent.event_id).toBeDefined();
+
+    const clickEvent = receivedBodies[1].events[0];
+    expect(clickEvent.event_type).toBe('click');
+    expect(clickEvent.campaign_id).toBe('c_rn_click');
+  });
+
+  it('suppresses network errors safely during telemetry logging', async () => {
+    globalThis.fetch = (async () => {
+      throw new Error('Network offline');
+    }) as typeof fetch;
+
+    const client = new CrossPromoteClient(
+      {
+        baseUrl: 'https://promo.example.com',
+        sourceAppId: 'app_rn_host',
+      },
+      storage
+    );
+
+    // Must not throw or crash
+    client.recordImpression({
+      campaignId: 'c1',
+      targetAppId: 't1',
+    });
+    client.recordClick({
+      campaignId: 'c1',
+      targetAppId: 't1',
+    });
+
+    await new Promise((r) => setTimeout(r, 50));
+    expect(true).toBe(true);
+  });
+
+  it('clearCache removes stored feed data', async () => {
+    storage.setItem('cp_feed_v1_app_rn_host', 'cached_data');
+    expect(storage.getItem('cp_feed_v1_app_rn_host')).toBe('cached_data');
+
+    const client = new CrossPromoteClient(
+      {
+        baseUrl: 'https://promo.example.com',
+        sourceAppId: 'app_rn_host',
+      },
+      storage
+    );
+
+    await client.clearCache();
+    expect(storage.getItem('cp_feed_v1_app_rn_host')).toBeNull();
+  });
+
+  describe('show limits', () => {
+    let rules: Record<string, unknown> | undefined;
+    const item = (id: string) => ({ id, campaign_id: `app-${id}`, target_app_id: id, title: id, click_url: '' });
+    const newClient = () => new CrossPromoteClient({ baseUrl: 'https://promo.test', sourceAppId: 'host' }, storage);
+    const ids = async (client: CrossPromoteClient) =>
+      (await client.getPromotions({ forceRefresh: true })).map((p) => p.targetAppId);
+    const show = async (client: CrossPromoteClient, id: string) => {
+      client.recordImpression({ campaignId: `app-${id}`, targetAppId: id });
+      await new Promise((r) => setTimeout(r, 1));
+    };
+
+    beforeEach(() => {
+      rules = { max_shows: 3, per_days: null, stop_after_click: true };
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ promotions: [item('a'), item('b')], rules }))) as unknown as typeof fetch;
+    });
+
+    it('stops each app at its own limit, remembers it after a restart, and continues when raised', async () => {
+      const client = newClient();
+      for (let i = 0; i < 3; i++) {
+        expect(await ids(client)).toEqual(['a', 'b']);
+        await show(client, 'a');
+      }
+      expect(await ids(client)).toEqual(['b']);
+      expect(await ids(newClient())).toEqual(['b']);
+
+      rules = { ...rules, max_shows: 5 };
+      const later = newClient();
+      await show(later, 'a');
+      expect(await ids(later)).toEqual(['a', 'b']);
+      await show(later, 'a');
+      expect(await ids(later)).toEqual(['b']);
+    });
+
+    it('counts only the last N days', async () => {
+      rules = { max_shows: 1, per_days: 7, stop_after_click: true };
+      const day = 86_400_000;
+      storage.setItem('cp_seen_v1_host', JSON.stringify({ a: { at: [Date.now() - 8 * day] }, b: { at: [Date.now() - 6 * day] } }));
+      expect(await ids(newClient())).toEqual(['a']);
+    });
+
+    it('stops an app after a tap, also in the cached feed', async () => {
+      rules = { max_shows: null, per_days: null, stop_after_click: true };
+      const client = newClient();
+      expect(await ids(client)).toEqual(['a', 'b']);
+      client.recordClick({ campaignId: 'app-a', targetAppId: 'a' });
+      await new Promise((r) => setTimeout(r, 1));
+      expect((await client.getPromotions()).map((p) => p.targetAppId)).toEqual(['b']);
+    });
+
+    it('has no limits when the server sends no rules', async () => {
+      rules = undefined;
+      const client = newClient();
+      for (let i = 0; i < 5; i++) await show(client, 'a');
+      expect(await ids(client)).toEqual(['a', 'b']);
+    });
+  });
+});

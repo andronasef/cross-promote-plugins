@@ -1,0 +1,43 @@
+{
+  "name": "cross-promote-rn",
+  "version": "1.1.0",
+  "description": "Pure headless, low-latency cross-promotion SDK for React Native & Expo with offline SWR caching and telemetry tracking.",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "test": "bun test"
+  },
+  "keywords": [
+    "react-native",
+    "expo",
+    "cross-promote",
+    "mobile-marketing",
+    "headless",
+    "house-ads"
+  ],
+  "author": "andronasef",
+  "license": "MIT",
+  "peerDependencies": {
+    "@react-native-async-storage/async-storage": ">=1.17.0"
+  },
+  "peerDependenciesMeta": {
+    "@react-native-async-storage/async-storage": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/andronasef/cross-promote-plugins.git",
+    "directory": "expo"
+  }
+}

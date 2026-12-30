@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.tgz
+.dart_tool/
+build/
+.DS_Store
+.env
+.godot/
