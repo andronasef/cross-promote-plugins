@@ -23,6 +23,10 @@ export interface PromotionItem {
   creativeUrl?: string | null;
   /** Screenshots, banners and videos in display order. Empty when the app has none. */
   media: PromotionMedia[];
+  /** Video ad as a direct file, in the user's language or the closest one that has it. */
+  trailerUrl?: string | null;
+  /** `false` only in the "More from us" list, for apps shown because it lists all apps. */
+  primary?: boolean;
   category?: string | null;
   clickUrl: string;
   storeUrls: StoreUrls;
@@ -106,7 +110,13 @@ export interface RecordTelemetryOptions {
   targetAppId: string;
   eventId?: string;
   deviceOs?: 'ios' | 'android' | 'desktop';
+  /** Where in the app, e.g. `discover`. Use `more` for the "More from us" page and `rewarded` for our rewarded video. */
+  placement?: string;
+  /** What was tapped: `button`, `icon`, `screenshot`, `card`. */
+  element?: string;
 }
+
+export type EventType = 'impression' | 'click' | 'dismiss' | 'quick_return' | 'video_complete';
 
 export interface CrossPromoteStorage {
   getItem(key: string): Promise<string | null> | string | null;
@@ -122,4 +132,8 @@ export interface ShowRules {
   per_days: number | null;
   /** Stop showing an app the user already tapped. */
   stop_after_click: boolean;
+  /** One card in every N app opens. Default 5, 0 = never. */
+  card_every?: number;
+  /** Every Nth rewarded ad is our own trailer. Default 3, 0 = never. */
+  rewarded_every?: number;
 }

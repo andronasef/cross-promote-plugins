@@ -69,6 +69,12 @@ class PromotionItem {
 
   /// Screenshots, banners and videos in display order. Empty when the app has none.
   final List<PromotionMedia> media;
+
+  /// Video ad as a direct file, in the user's language or the closest one that has it.
+  final String? trailerUrl;
+
+  /// `false` only in the "More from us" list, for apps shown because it lists all apps.
+  final bool primary;
   final String? category;
   final String clickUrl;
   final StoreUrls storeUrls;
@@ -83,6 +89,8 @@ class PromotionItem {
     this.iconUrl,
     this.creativeUrl,
     this.media = const [],
+    this.trailerUrl,
+    this.primary = true,
     this.category,
     required this.clickUrl,
     required this.storeUrls,
@@ -108,6 +116,8 @@ class PromotionItem {
         for (final m in (json['media'] as List?) ?? const [])
           if (m is Map<String, dynamic>) PromotionMedia.fromJson(m),
       ],
+      trailerUrl: (json['trailer_url'] ?? json['trailerUrl']) as String?,
+      primary: json['primary'] != false,
       category: json['category'] as String?,
       clickUrl: (json['click_url'] ?? json['clickUrl'] ?? '') as String,
       storeUrls: storeUrls,
@@ -125,6 +135,8 @@ class PromotionItem {
       if (iconUrl != null) 'icon_url': iconUrl,
       if (creativeUrl != null) 'creative_url': creativeUrl,
       if (media.isNotEmpty) 'media': [for (final m in media) m.toJson()],
+      if (trailerUrl != null) 'trailer_url': trailerUrl,
+      if (!primary) 'primary': false,
       if (category != null) 'category': category,
       'click_url': clickUrl,
       'store_urls': storeUrls.toJson(),

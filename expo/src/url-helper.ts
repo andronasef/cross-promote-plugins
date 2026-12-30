@@ -23,7 +23,7 @@ export function normalizeBaseUrl(rawUrl: string): string {
 export function buildFeedUrl(
   baseUrl: string,
   sourceAppId: string,
-  options?: { os?: string; locale?: string; limit?: number; categories?: string[] }
+  options?: { os?: string; locale?: string; limit?: number; categories?: string[]; view?: 'more' }
 ): string {
   const cleanBase = normalizeBaseUrl(baseUrl);
   const params = new URLSearchParams();
@@ -41,6 +41,9 @@ export function buildFeedUrl(
 
   if (options?.categories?.length) {
     params.set('categories', options.categories.join(','));
+  }
+  if (options?.view) {
+    params.set('view', options.view);
   }
 
   return `${cleanBase}/api/v1/feed?${params.toString()}`;

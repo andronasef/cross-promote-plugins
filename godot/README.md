@@ -13,6 +13,12 @@ await CrossPromote.refresh()                 # once per launch; until then promo
 if not CrossPromote.promotions.is_empty():
 	var promo: Dictionary = CrossPromote.promotions[0]
 	# draw promo["title"], promo["tagline"], promo["icon_url"], promo["media"]
-	CrossPromote.shown(promo)                # when the card is really on screen
-	# on tap: CrossPromote.open(promo)
+	CrossPromote.shown(promo, "menu")        # when the card is really on screen; "menu" is where it is
+	# on tap: CrossPromote.open(promo, "menu", "button")
+	# on ×: CrossPromote.dismissed(promo, "menu")
 ```
+
+- `start_session(["menu", "win"])`, once per launch: which place gets a card this time, or `""`. One card in every 5 opens.
+- `more_apps()`: the list for a "More from us" page, in a new order every time. Pass `CrossPromote.PLACEMENT_MORE` to `shown` and `open`.
+- `next_rewarded_promotion()`: our own video in place of every third rewarded ad. Call `other_rewarded_ad_shown()` after the others.
+  Godot plays only Ogg Theora by itself, so an mp4 trailer needs a video plugin.

@@ -26,7 +26,7 @@ dependencies:
     git:
       url: https://github.com/andronasef/cross-promote-plugins.git
       path: flutter
-      ref: v1.1.0
+      ref: v1.2.0
 ```
 
 ---
@@ -87,6 +87,31 @@ CrossPromote.recordClick(
 
 // Launch the clickUrl or storeUrl
 await launchUrl(Uri.parse(promo.clickUrl));
+```
+
+---
+
+### 4. Cards, rewarded videos and "More from us"
+
+```dart
+// Once per app open: which screen gets a card this time, or null (most of the time)
+final cardScreen = await CrossPromote.startSession(['discover', 'folders']);
+
+// Pass where it is, and what was tapped
+CrossPromote.recordImpression(campaignId: p.campaignId, targetAppId: p.targetAppId, placement: 'discover');
+CrossPromote.recordClick(campaignId: p.campaignId, targetAppId: p.targetAppId, placement: 'discover', element: 'button');
+CrossPromote.recordDismiss(campaignId: p.campaignId, targetAppId: p.targetAppId, placement: 'discover');
+
+// Accidental taps: back in the app within 5 seconds
+AppLifecycleListener(onResume: CrossPromote.appResumed);
+
+// Rewarded: every third one is ours. Ask early, so the video is loaded in time
+final ours = await CrossPromote.nextRewardedPromotion(); // null = show AdMob, then:
+await CrossPromote.recordOtherRewardedAd();
+// ours: play ours.trailerUrl, recordImpression(placement: CrossPromoteClient.placementRewarded), then recordVideoComplete
+
+// "More from us" page: no limits, new order every time
+final apps = await CrossPromote.getMoreApps(); // use placement: CrossPromoteClient.placementMore
 ```
 
 ---

@@ -29,6 +29,7 @@ class UrlHelper {
     String? locale,
     int? limit,
     List<String>? categories,
+    String? view,
   }) {
     final cleanBase = normalizeBaseUrl(baseUrl);
     final queryParams = <String, String>{
@@ -37,6 +38,7 @@ class UrlHelper {
       if (locale != null && locale.isNotEmpty) 'locale': locale,
       if (limit != null && limit > 0) 'limit': limit.toString(),
       if (categories != null && categories.isNotEmpty) 'categories': categories.join(','),
+      if (view != null) 'view': view,
     };
 
     return Uri.parse('$cleanBase/api/v1/feed').replace(

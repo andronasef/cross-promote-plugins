@@ -1,4 +1,5 @@
 import type {
+  EventType,
   CrossPromoteConfig,
   GetPromotionsOptions,
   PromotionItem,
@@ -17,12 +18,34 @@ import {
   type SeenApps,
 } from './storage.js';
 
+/** Placement name of the "More from us" page. Showings there do not count toward the limits. */
+export const PLACEMENT_MORE = 'more';
+/** Placement name of our video in place of a rewarded ad. */
+export const PLACEMENT_REWARDED = 'rewarded';
+
+/** open = opens in the current round, pick = the open that gets a card, rewarded = other rewarded ads since ours. */
+type Pace = { open?: number; pick?: number; seen?: boolean; rewarded?: number };
+
+const randomInt = (max: number) => Math.floor(Math.random() * max);
+
+function shuffled<T>(items: T[]): T[] {
+  const list = [...items];
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
 export class CrossPromoteClient {
   readonly config: CrossPromoteConfig;
   private readonly storage: CrossPromoteStorage;
-  private readonly cacheKey: string;
   private readonly seenKey: string;
+  private readonly paceKey: string;
   private seen?: Promise<SeenApps>;
+  private pace?: Promise<Pace>;
+  private cardPlacement: string | null = null;
+  private lastClick?: { at: number; options: RecordTelemetryOptions };
 
   constructor(config: CrossPromoteConfig, customStorage?: CrossPromoteStorage) {
     this.config = {
@@ -32,8 +55,12 @@ export class CrossPromoteClient {
       timeoutMs: config.timeoutMs ?? 5000,
     };
     this.storage = resolveStorage(customStorage);
-    this.cacheKey = `cp_feed_v1_${this.config.sourceAppId}`;
     this.seenKey = `cp_seen_v1_${this.config.sourceAppId}`;
+    this.paceKey = `cp_pace_v1_${this.config.sourceAppId}`;
+  }
+
+  private cacheKey(more: boolean): string {
+    return `cp_feed_v1_${this.config.sourceAppId}${more ? '_more' : ''}`;
   }
 
   static generateEventId(): string {
@@ -61,6 +88,8 @@ export class CrossPromoteClient {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (m: any) => ({ type: m.type, url: m.url, thumbnailUrl: m.thumbnail_url ?? m.thumbnailUrl ?? null })
     );
+    const trailerUrl = (raw.trailer_url ?? raw.trailerUrl ?? null) as string | null;
+    const primary = raw.primary !== false;
     const category = (raw.category as string) || null;
     const clickUrl = String(raw.click_url ?? raw.clickUrl ?? '');
 
@@ -81,6 +110,8 @@ export class CrossPromoteClient {
       iconUrl,
       creativeUrl,
       media,
+      trailerUrl,
+      primary,
       category,
       clickUrl,
       storeUrls,
@@ -112,15 +143,101 @@ export class CrossPromoteClient {
     })());
   }
 
-  private async remember(targetAppId: string, eventType: 'impression' | 'click'): Promise<void> {
+  /** Updates what this user saw. Returns how many times they have seen the app. */
+  private async remember(targetAppId: string, eventType: EventType, placement?: string): Promise<number> {
     const seen = await this.loadSeen();
-    if (eventType === 'click') (seen[targetAppId] ??= { at: [] }).clicked = true;
-    else noteShown(seen, targetAppId, Date.now());
-    await this.storage.setItem(this.seenKey, JSON.stringify(seen));
+    if (eventType === 'click') {
+      (seen[targetAppId] ??= { at: [] }).clicked = true;
+      await this.storage.setItem(this.seenKey, JSON.stringify(seen));
+    } else if (eventType === 'impression' && placement !== PLACEMENT_MORE) {
+      noteShown(seen, targetAppId, Date.now());
+      await this.storage.setItem(this.seenKey, JSON.stringify(seen));
+      if (placement && (placement === this.cardPlacement || placement === PLACEMENT_REWARDED)) {
+        const pace = await this.loadPace();
+        if (placement === PLACEMENT_REWARDED) pace.rewarded = 0;
+        else pace.seen = true;
+        await this.savePace();
+      }
+    }
+    return seen[targetAppId]?.at.length ?? 0;
+  }
+
+  private loadPace(): Promise<Pace> {
+    return (this.pace ??= (async () => {
+      try {
+        return (JSON.parse((await this.storage.getItem(this.paceKey)) ?? '{}') as Pace) ?? {};
+      } catch {
+        return {};
+      }
+    })());
+  }
+
+  private async savePace(): Promise<void> {
+    try {
+      await this.storage.setItem(this.paceKey, JSON.stringify(await this.loadPace()));
+    } catch {
+      // Pacing continues in memory
+    }
+  }
+
+  private async cachedRules(): Promise<ShowRules | undefined> {
+    try {
+      return deserializeCache(await this.storage.getItem(this.cacheKey(false)))?.rules;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Call once when the app opens. Returns the one placement, picked at random from `cardPlacements`,
+   * that gets a card in this session, or null.
+   *
+   * One open in every N gets a card, at random. N is set in the dashboard (default 5, 0 = never); `every` overrides it. A card nobody saw stays due on the next opens, until
+   * `recordImpression` is called with that placement. The first session never gets one.
+   */
+  async startSession(cardPlacements: string[], every?: number): Promise<string | null> {
+    every ??= (await this.cachedRules())?.card_every ?? 5;
+    const pick = 1 + randomInt(Math.max(1, every));
+    const pace = await this.loadPace();
+    this.cardPlacement = null;
+    if (pace.open === undefined) {
+      Object.assign(pace, { open: 0, pick, seen: false });
+    } else {
+      pace.open++;
+      if (pace.open > every && pace.seen) Object.assign(pace, { open: 1, pick, seen: false });
+      // min: the setting may have changed since the open was picked
+      if (every > 0 && !pace.seen && pace.open >= Math.min(pace.pick ?? 1, every)) this.cardPlacement = cardPlacements[randomInt(cardPlacements.length)] ?? null;
+    }
+    await this.savePace();
+    return this.cardPlacement;
+  }
+
+  /**
+   * The promotion to show in place of the next rewarded ad, or null when it is AdMob's turn.
+   *
+   * Every Nth rewarded ad is ours (N is set in the dashboard, default 3, 0 = never; `every` overrides it), if an app with a trailer may still be shown. Calling this changes
+   * nothing, so call it early and load the video. If the video fails, show AdMob; ours stays next.
+   */
+  async nextRewardedPromotion(every?: number): Promise<PromotionItem | null> {
+    every ??= (await this.cachedRules())?.rewarded_every ?? 3;
+    if (every <= 0 || ((await this.loadPace()).rewarded ?? 0) < every - 1) return null;
+    return (await this.getPromotions()).find((p) => p.trailerUrl) ?? null;
+  }
+
+  /** Call after a rewarded ad that was not ours. */
+  async recordOtherRewardedAd(): Promise<void> {
+    const pace = await this.loadPace();
+    pace.rewarded = (pace.rewarded ?? 0) + 1;
+    await this.savePace();
   }
 
   /** Leaves out this app itself, and apps that reached the show limit or were tapped. */
-  private async visible(feed: { promotions: PromotionItem[]; rules?: ShowRules }): Promise<PromotionItem[]> {
+  private async visible(feed: { promotions: PromotionItem[]; rules?: ShowRules }, more: boolean): Promise<PromotionItem[]> {
+    if (more) {
+      // The user asked for this page: nothing is hidden, and each group gets a new order every time.
+      const items = shuffled(this.filterSelfExclusion(feed.promotions));
+      return [...items.filter((p) => p.primary !== false), ...items.filter((p) => p.primary === false)];
+    }
     const seen = await this.loadSeen();
     const now = Date.now();
     return this.filterSelfExclusion(feed.promotions).filter((p) => mayShow(seen, p.targetAppId, feed.rules, now));
@@ -130,19 +247,31 @@ export class CrossPromoteClient {
    * Fetches promotions with offline resilience & SWR (RN-02, RN-03).
    */
   async getPromotions(options?: GetPromotionsOptions): Promise<PromotionItem[]> {
+    return this.load(false, options);
+  }
+
+  /**
+   * Every app for a "More from us" page, in a new order each time, the closest ones first.
+   * The show limits do not apply. Which apps it lists is set in the dashboard.
+   */
+  async getMoreApps(options?: GetPromotionsOptions): Promise<PromotionItem[]> {
+    return this.load(true, options);
+  }
+
+  private async load(more: boolean, options?: GetPromotionsOptions): Promise<PromotionItem[]> {
     let cached: CachedFeedPayload | null = null;
     try {
-      const raw = await this.storage.getItem(this.cacheKey);
+      const raw = await this.storage.getItem(this.cacheKey(more));
       cached = deserializeCache(raw);
     } catch {
       // Ignore cache read failures
     }
 
     if (cached && !options?.forceRefresh) {
-      const safeCached = await this.visible(cached);
+      const safeCached = await this.visible(cached, more);
 
       // Trigger background revalidation (SWR)
-      this.revalidate(cached.etag, options).catch(() => {
+      this.revalidate(more, cached.etag, options).catch(() => {
         // Silent error in background SWR
       });
 
@@ -152,12 +281,13 @@ export class CrossPromoteClient {
     // Network fetch
     try {
       const result = await this.fetchNetwork(
+        more,
         options?.forceRefresh ? undefined : cached?.etag,
         options
       );
 
       if (result.notModified && cached) {
-        return this.visible(cached);
+        return this.visible(cached, more);
       }
 
       if (result.promotions) {
@@ -168,22 +298,22 @@ export class CrossPromoteClient {
           etag: result.etag,
           cachedAt: Date.now(),
         };
-        await this.storage.setItem(this.cacheKey, serializeCache(newCache));
-        return this.visible(newCache);
+        await this.storage.setItem(this.cacheKey(more), serializeCache(newCache));
+        return this.visible(newCache, more);
       }
     } catch {
       // Fallback to cached promotions on network error
       if (cached) {
-        return this.visible(cached);
+        return this.visible(cached, more);
       }
     }
 
     return [];
   }
 
-  private async revalidate(cachedEtag?: string, options?: GetPromotionsOptions): Promise<void> {
+  private async revalidate(more: boolean, cachedEtag?: string, options?: GetPromotionsOptions): Promise<void> {
     try {
-      const result = await this.fetchNetwork(cachedEtag, options);
+      const result = await this.fetchNetwork(more, cachedEtag, options);
       if (result.promotions) {
         const safeItems = this.filterSelfExclusion(result.promotions);
         const newCache: CachedFeedPayload = {
@@ -192,7 +322,7 @@ export class CrossPromoteClient {
           etag: result.etag,
           cachedAt: Date.now(),
         };
-        await this.storage.setItem(this.cacheKey, serializeCache(newCache));
+        await this.storage.setItem(this.cacheKey(more), serializeCache(newCache));
       }
     } catch {
       // Silent error during background SWR
@@ -200,6 +330,7 @@ export class CrossPromoteClient {
   }
 
   private async fetchNetwork(
+    more: boolean,
     cachedEtag?: string,
     options?: GetPromotionsOptions
   ): Promise<{ promotions?: PromotionItem[]; rules?: ShowRules; etag?: string; notModified?: boolean }> {
@@ -208,6 +339,7 @@ export class CrossPromoteClient {
       locale: options?.locale ?? this.config.locale,
       limit: options?.limit,
       categories: options?.categories ?? this.config.categories,
+      view: more ? 'more' : undefined,
     });
 
     const headers: Record<string, string> = {
@@ -248,39 +380,47 @@ export class CrossPromoteClient {
     }
   }
 
-  /**
-   * Fire-and-forget impression telemetry dispatch (RN-05).
-   */
+  /** The promotion is on screen. Counts as one showing, except on the "More from us" page. */
   recordImpression(options: RecordTelemetryOptions): void {
-    this.sendTelemetry({
-      ...options,
-      eventType: 'impression',
-    }).catch(() => {
-      // Never throw telemetry errors to host app
-    });
+    this.record('impression', options);
+  }
+
+  /** The user tapped the promotion. */
+  recordClick(options: RecordTelemetryOptions): void {
+    this.lastClick = { at: Date.now(), options };
+    this.record('click', options);
+  }
+
+  /** The user closed the promotion with the ×. */
+  recordDismiss(options: RecordTelemetryOptions): void {
+    this.record('dismiss', options);
+  }
+
+  /** The user watched the trailer to the end. */
+  recordVideoComplete(options: RecordTelemetryOptions): void {
+    this.record('video_complete', options);
   }
 
   /**
-   * Fire-and-forget click telemetry dispatch (RN-05).
+   * Call when the app comes back to the front. Back within 5 seconds of a tap means the tap was
+   * probably an accident, and is reported as such.
    */
-  recordClick(options: RecordTelemetryOptions): void {
-    this.sendTelemetry({
-      ...options,
-      eventType: 'click',
-    }).catch(() => {
+  appResumed(): void {
+    const click = this.lastClick;
+    this.lastClick = undefined;
+    if (click && Date.now() - click.at < 5000) this.record('quick_return', { ...click.options, eventId: undefined });
+  }
+
+  private record(eventType: EventType, options: RecordTelemetryOptions): void {
+    this.sendTelemetry(eventType, options).catch(() => {
       // Never throw telemetry errors to host app
     });
   }
 
-  private async sendTelemetry(params: {
-    campaignId: string;
-    targetAppId: string;
-    eventType: 'impression' | 'click';
-    eventId?: string;
-    deviceOs?: 'ios' | 'android' | 'desktop';
-  }): Promise<void> {
-    await this.remember(params.targetAppId, params.eventType).catch(() => {
+  private async sendTelemetry(eventType: EventType, params: RecordTelemetryOptions): Promise<void> {
+    const shows = await this.remember(params.targetAppId, eventType, params.placement).catch(() => {
       // A storage failure must not stop telemetry
+      return undefined;
     });
     const url = buildEventsUrl(this.config.baseUrl);
     const eventId = params.eventId ?? CrossPromoteClient.generateEventId();
@@ -293,8 +433,11 @@ export class CrossPromoteClient {
           campaign_id: params.campaignId,
           source_app_id: this.config.sourceAppId,
           target_app_id: params.targetAppId,
-          event_type: params.eventType,
+          event_type: eventType,
           device_os: deviceOs,
+          placement: params.placement,
+          element: params.element,
+          shows,
         },
       ],
     };
@@ -315,6 +458,7 @@ export class CrossPromoteClient {
   }
 
   async clearCache(): Promise<void> {
-    await this.storage.removeItem(this.cacheKey);
+    await this.storage.removeItem(this.cacheKey(false));
+    await this.storage.removeItem(this.cacheKey(true));
   }
 }

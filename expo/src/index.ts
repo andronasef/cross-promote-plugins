@@ -10,7 +10,7 @@ import type {
 export * from './types.js';
 export * from './url-helper.js';
 export * from './storage.js';
-export { CrossPromoteClient };
+export { CrossPromoteClient, PLACEMENT_MORE, PLACEMENT_REWARDED } from './client.js';
 
 /**
  * Static facade for the Cross-Promote React Native & Expo SDK.
@@ -62,6 +62,41 @@ export class CrossPromote {
    */
   static recordClick(options: RecordTelemetryOptions): void {
     this.client.recordClick(options);
+  }
+
+  /** Every app for a "More from us" page, in a new order each time. The show limits do not apply. */
+  static async getMoreApps(options?: GetPromotionsOptions): Promise<PromotionItem[]> {
+    return this.client.getMoreApps(options);
+  }
+
+  /** The user closed the promotion with the ×. */
+  static recordDismiss(options: RecordTelemetryOptions): void {
+    this.client.recordDismiss(options);
+  }
+
+  /** The user watched the trailer to the end. */
+  static recordVideoComplete(options: RecordTelemetryOptions): void {
+    this.client.recordVideoComplete(options);
+  }
+
+  /** Call when the app comes back to the front, to catch accidental taps. */
+  static appResumed(): void {
+    this.client.appResumed();
+  }
+
+  /** Call once when the app opens: the placement that gets a card in this session, or null. */
+  static async startSession(cardPlacements: string[], every?: number): Promise<string | null> {
+    return this.client.startSession(cardPlacements, every);
+  }
+
+  /** The promotion to show in place of the next rewarded ad, or null when it is AdMob's turn. */
+  static async nextRewardedPromotion(every?: number): Promise<PromotionItem | null> {
+    return this.client.nextRewardedPromotion(every);
+  }
+
+  /** Call after a rewarded ad that was not ours. */
+  static async recordOtherRewardedAd(): Promise<void> {
+    return this.client.recordOtherRewardedAd();
   }
 
   /**

@@ -37,18 +37,34 @@ class ShowRules {
   /// Stop showing an app the user already tapped.
   final bool stopAfterClick;
 
-  const ShowRules({this.maxShows, this.perDays, this.stopAfterClick = false});
+  /// One card in every N app opens. 0 = never.
+  final int cardEvery;
+
+  /// Every Nth rewarded ad is our own trailer. 0 = never.
+  final int rewardedEvery;
+
+  const ShowRules({
+    this.maxShows,
+    this.perDays,
+    this.stopAfterClick = false,
+    this.cardEvery = 5,
+    this.rewardedEvery = 3,
+  });
 
   factory ShowRules.fromJson(Map<String, dynamic> json) => ShowRules(
         maxShows: (json['max_shows'] as num?)?.toInt(),
         perDays: (json['per_days'] as num?)?.toInt(),
         stopAfterClick: json['stop_after_click'] == true,
+        cardEvery: (json['card_every'] as num?)?.toInt() ?? 5,
+        rewardedEvery: (json['rewarded_every'] as num?)?.toInt() ?? 3,
       );
 
   Map<String, dynamic> toJson() => {
         'max_shows': maxShows,
         'per_days': perDays,
         'stop_after_click': stopAfterClick,
+        'card_every': cardEvery,
+        'rewarded_every': rewardedEvery,
       };
 }
 
@@ -83,6 +99,8 @@ class SeenApps {
   }
 
   void noteClicked(String targetAppId) => _clicked.add(targetAppId);
+
+  int timesShown(String targetAppId) => _shownAt[targetAppId]?.length ?? 0;
 
   /// Counts are kept as times, so a limit changed later applies to past showings.
   bool mayShow(String targetAppId, ShowRules? rules, DateTime now) {

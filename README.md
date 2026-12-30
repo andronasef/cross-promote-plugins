@@ -10,7 +10,7 @@ and report impressions and clicks. Your app draws the card.
 | Expo / React Native | [expo](expo) | package file from the [latest release](https://github.com/andronasef/cross-promote-plugins/releases/latest) |
 | Godot 4 | [godot](godot) | copy one script |
 
-Not published to pub.dev or npm. All packages share one version, so pin a tag such as `v1.1.0`.
+Not published to pub.dev or npm. All packages share one version, so pin a tag such as `v1.2.0`.
 
 You need the address of a Cross Promote server and the ID of your app on it. There is no secret key in the client.
 

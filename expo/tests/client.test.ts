@@ -3,6 +3,8 @@ import {
   CrossPromote,
   CrossPromoteClient,
   MemoryStorage,
+  PLACEMENT_MORE,
+  PLACEMENT_REWARDED,
   serializeCache,
 } from '../src/index.js';
 
@@ -230,6 +232,125 @@ describe('cross-promote-rn: CrossPromoteClient & Facade', () => {
 
     await client.clearCache();
     expect(storage.getItem('cp_feed_v1_app_rn_host')).toBeNull();
+  });
+
+  describe('placements', () => {
+    let sent: any[];
+    const item = (id: string, extra = {}) => ({ id, campaign_id: `app-${id}`, target_app_id: id, title: id, click_url: '', ...extra });
+    const newClient = () => new CrossPromoteClient({ baseUrl: 'https://promo.test', sourceAppId: 'host' }, storage);
+    const settle = () => new Promise((r) => setTimeout(r, 2));
+    const promo = (id: string, placement: string) => ({ campaignId: `app-${id}`, targetAppId: id, placement });
+
+    beforeEach(() => {
+      sent = [];
+      globalThis.fetch = (async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          sent.push(...JSON.parse(String(init.body)).events);
+          return new Response('{}');
+        }
+        const more = String(url).includes('view=more');
+        const promotions = [
+          ...(more ? [item('z', { primary: false })] : []),
+          item('a'),
+          item('b', { trailer_url: 'https://cdn.test/b.mp4' }),
+          ...(more ? [item('c')] : []),
+        ];
+        return new Response(JSON.stringify({ promotions, rules: { max_shows: more ? null : 1, per_days: null, stop_after_click: !more } }));
+      }) as unknown as typeof fetch;
+    });
+
+    it('More from us lists everything, closest first, in changing order, and uses no showings', async () => {
+      const client = newClient();
+      const orders = new Set<string>();
+      for (let i = 0; i < 40; i++) {
+        const ids = (await client.getMoreApps()).map((p) => p.targetAppId);
+        expect(ids).toHaveLength(4);
+        expect(ids[3]).toBe('z');
+        orders.add(ids.join());
+        client.recordImpression(promo('a', PLACEMENT_MORE));
+      }
+      expect(orders.size).toBeGreaterThan(1);
+      await settle();
+      expect(sent.at(-1).shows).toBe(0);
+      expect((await client.getPromotions()).map((p) => p.targetAppId)).toEqual(['a', 'b']);
+    });
+
+    it('events say where, what and after how many showings; a fast return is reported once', async () => {
+      const client = newClient();
+      client.recordImpression(promo('a', 'discover'));
+      await settle();
+      client.recordClick({ ...promo('a', 'discover'), element: 'button' });
+      await settle();
+      client.appResumed();
+      client.appResumed();
+      client.recordDismiss(promo('b', 'folders'));
+      await settle();
+      expect(sent.map((e) => [e.event_type, e.placement, e.element, e.shows])).toEqual([
+        ['impression', 'discover', undefined, 1],
+        ['click', 'discover', 'button', 1],
+        ['quick_return', 'discover', 'button', 1],
+        ['dismiss', 'folders', undefined, 0],
+      ]);
+    });
+
+    it('one card in every 5 opens, none in the first session, due until seen', async () => {
+      expect(await newClient().startSession(['x'])).toBeNull();
+      let due = 0;
+      for (let i = 0; i < 9; i++) {
+        const got = await newClient().startSession(['x']);
+        if (due > 0) expect(got).toBe('x');
+        if (got) due++;
+      }
+      expect(due).toBeGreaterThanOrEqual(5);
+      let client = newClient();
+      await client.startSession(['x']);
+      client.recordImpression(promo('a', 'x'));
+      await settle();
+      for (let round = 0; round < 6; round++) {
+        let cards = 0;
+        for (let i = 0; i < 5; i++) {
+          client = newClient();
+          if (!(await client.startSession(['x']))) continue;
+          cards++;
+          client.recordImpression(promo('a', 'x'));
+          await settle();
+        }
+        expect(cards).toBe(1);
+      }
+    });
+
+    it('the dashboard sets how often, also when it changes in the middle of a round', async () => {
+      const rules = (card_every: number, rewarded_every: number) =>
+        storage.setItem('cp_feed_v1_host', serializeCache({
+          cachedAt: Date.now(),
+          promotions: [CrossPromoteClient.normalizePromotion(item('b', { trailer_url: 'https://cdn.test/b.mp4' }))],
+          rules: { max_shows: null, per_days: null, stop_after_click: true, card_every, rewarded_every },
+        }));
+      rules(100, 1);
+      await newClient().startSession(['x']);
+      expect(await newClient().nextRewardedPromotion()).not.toBeNull();
+      rules(0, 0);
+      expect(await newClient().startSession(['x'])).toBeNull();
+      expect(await newClient().nextRewardedPromotion()).toBeNull();
+      rules(1, 3);
+      expect(await newClient().startSession(['x'])).toBe('x');
+    });
+
+    it('every third rewarded ad is ours, and stays next until it is shown', async () => {
+      let client = newClient();
+      expect(await client.nextRewardedPromotion()).toBeNull();
+      await client.recordOtherRewardedAd();
+      await client.recordOtherRewardedAd();
+      client = newClient();
+      expect((await client.nextRewardedPromotion())?.trailerUrl).toBe('https://cdn.test/b.mp4');
+      expect((await client.nextRewardedPromotion())?.targetAppId).toBe('b');
+      client.recordImpression(promo('b', PLACEMENT_REWARDED));
+      await settle();
+      await client.recordOtherRewardedAd();
+      expect(await client.nextRewardedPromotion()).toBeNull();
+      await client.recordOtherRewardedAd();
+      expect(await client.nextRewardedPromotion()).toBeNull(); // b reached its limit, no other trailer: AdMob
+    });
   });
 
   describe('show limits', () => {

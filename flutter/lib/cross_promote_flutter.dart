@@ -89,35 +89,64 @@ class CrossPromote {
     );
   }
 
-  /// Records an ad impression asynchronously without blocking UI threads (FLUTTER-05).
+  /// Every app for a "More from us" page. See [CrossPromoteClient.getMoreApps].
+  static Future<List<PromotionItem>> getMoreApps({bool forceRefresh = false, String? locale, String? os}) =>
+      client.getMoreApps(forceRefresh: forceRefresh, locale: locale, os: os);
+
+  /// The promotion is on screen. See [CrossPromoteClient.recordImpression].
   static void recordImpression({
     required String campaignId,
     required String targetAppId,
     String? eventId,
     String? deviceOs,
-  }) {
-    client.recordImpression(
-      campaignId: campaignId,
-      targetAppId: targetAppId,
-      eventId: eventId,
-      deviceOs: deviceOs,
-    );
-  }
+    String? placement,
+  }) =>
+      client.recordImpression(
+        campaignId: campaignId,
+        targetAppId: targetAppId,
+        eventId: eventId,
+        deviceOs: deviceOs,
+        placement: placement,
+      );
 
-  /// Records an ad click asynchronously without blocking UI navigation (FLUTTER-05).
+  /// The user tapped the promotion. See [CrossPromoteClient.recordClick].
   static void recordClick({
     required String campaignId,
     required String targetAppId,
     String? eventId,
     String? deviceOs,
-  }) {
-    client.recordClick(
-      campaignId: campaignId,
-      targetAppId: targetAppId,
-      eventId: eventId,
-      deviceOs: deviceOs,
-    );
-  }
+    String? placement,
+    String? element,
+  }) =>
+      client.recordClick(
+        campaignId: campaignId,
+        targetAppId: targetAppId,
+        eventId: eventId,
+        deviceOs: deviceOs,
+        placement: placement,
+        element: element,
+      );
+
+  /// The user closed the promotion with the ×.
+  static void recordDismiss({required String campaignId, required String targetAppId, String? placement}) =>
+      client.recordDismiss(campaignId: campaignId, targetAppId: targetAppId, placement: placement);
+
+  /// The user watched the trailer to the end.
+  static void recordVideoComplete({required String campaignId, required String targetAppId, String? placement}) =>
+      client.recordVideoComplete(campaignId: campaignId, targetAppId: targetAppId, placement: placement);
+
+  /// Call when the app comes back to the front. See [CrossPromoteClient.appResumed].
+  static void appResumed() => client.appResumed();
+
+  /// Call once when the app opens. See [CrossPromoteClient.startSession].
+  static Future<String?> startSession(List<String> cardPlacements, {int? every}) =>
+      client.startSession(cardPlacements, every: every);
+
+  /// The promotion to show in place of the next rewarded ad. See [CrossPromoteClient.nextRewardedPromotion].
+  static Future<PromotionItem?> nextRewardedPromotion({int? every}) => client.nextRewardedPromotion(every: every);
+
+  /// Call after a rewarded ad that was not ours.
+  static Future<void> recordOtherRewardedAd() => client.recordOtherRewardedAd();
 
   /// Clears stored cached promotions for the current source app.
   static Future<void> clearCache() {

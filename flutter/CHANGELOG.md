@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0
+
+Needs a Cross Promote server 0.6.0 or newer for the new data. Older servers keep working without it.
+
+- `getMoreApps`: a "More from us" list. No show limits, new order every time.
+- `startSession`: which screen gets a card this time. One card in every 5 opens, at random, due until seen.
+- `nextRewardedPromotion` and `recordOtherRewardedAd`: our own video in place of every third rewarded ad.
+- How often cards and our videos appear is set in the dashboard, so it changes without an app update.
+- `trailerUrl` on a promotion: its video ad, in the user's language or the closest one.
+- Events say where the promotion was (`placement`), what was tapped (`element`), and how many times the user had seen it.
+- `recordDismiss`, `recordVideoComplete`, and `appResumed` to report accidental taps.
+
 ## 1.1.0
 
 - Show limits from the dashboard: each promoted app stops after its limit, or after the user taps it. Counted on the device, so pass a persistent storage.

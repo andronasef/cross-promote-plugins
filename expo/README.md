@@ -23,7 +23,7 @@ Not on npm. Install the built package from the GitHub release:
 
 ```bash
 npx expo install @react-native-async-storage/async-storage
-npm install https://github.com/andronasef/cross-promote-plugins/releases/download/v1.1.0/cross-promote-rn-1.1.0.tgz   # or: yarn add / bun add
+npm install https://github.com/andronasef/cross-promote-plugins/releases/download/v1.2.0/cross-promote-rn-1.2.0.tgz   # or: yarn add / bun add
 ```
 
 ---
@@ -85,6 +85,35 @@ function handlePress(promo: PromotionItem) {
   // Launch smart link
   Linking.openURL(promo.clickUrl);
 }
+```
+
+---
+
+### 4. Cards, rewarded videos and "More from us"
+
+```typescript
+import { AppState } from 'react-native';
+import { CrossPromote, PLACEMENT_MORE, PLACEMENT_REWARDED } from 'cross-promote-rn';
+
+// Once per app open: which screen gets a card this time, or null (most of the time)
+const cardScreen = await CrossPromote.startSession(['discover', 'folders']);
+
+// Pass where it is, and what was tapped
+const where = { campaignId: promo.campaignId, targetAppId: promo.targetAppId, placement: 'discover' };
+CrossPromote.recordImpression(where);
+CrossPromote.recordClick({ ...where, element: 'button' });
+CrossPromote.recordDismiss(where);
+
+// Accidental taps: back in the app within 5 seconds
+AppState.addEventListener('change', (state) => state === 'active' && CrossPromote.appResumed());
+
+// Rewarded: every third one is ours. Ask early, so the video is loaded in time
+const ours = await CrossPromote.nextRewardedPromotion(); // null = show AdMob, then:
+await CrossPromote.recordOtherRewardedAd();
+// ours: play ours.trailerUrl, recordImpression with PLACEMENT_REWARDED, then recordVideoComplete
+
+// "More from us" page: no limits, new order every time
+const apps = await CrossPromote.getMoreApps(); // use PLACEMENT_MORE
 ```
 
 ---
