@@ -3,6 +3,11 @@
 What each version brings to the apps that use Cross Promote, in plain words. It is the same for Flutter, Expo and
 Godot. The details for developers are in each folder's `CHANGELOG.md`.
 
+## 1.5.0 (31 December 2026)
+
+- Our ad in place of a rewarded ad can play its video from YouTube in the Flutter and Expo apps too, as the Godot games
+  already do. When the video does not start, the screenshots show instead.
+
 ## 1.4.0 (31 December 2026)
 
 - Our ad in place of a rewarded ad no longer needs a video. An app without one shows its screenshots for 15 seconds,

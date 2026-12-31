@@ -112,6 +112,7 @@ export class CrossPromoteClient {
       (m: any) => ({ type: m.type, url: m.url, thumbnailUrl: m.thumbnail_url ?? m.thumbnailUrl ?? null })
     );
     const trailerUrl = (raw.trailer_url ?? raw.trailerUrl ?? null) as string | null;
+    const trailerYoutubeUrl = (raw.trailer_youtube_url ?? raw.trailerYoutubeUrl ?? null) as string | null;
     const trailerPosterUrl = (raw.trailer_poster_url ?? raw.trailerPosterUrl ?? null) as string | null;
     const trailerFirst = (raw.trailer_first ?? raw.trailerFirst) === true;
     const primary = raw.primary !== false;
@@ -136,6 +137,7 @@ export class CrossPromoteClient {
       creativeUrl,
       media,
       trailerUrl,
+      trailerYoutubeUrl,
       trailerPosterUrl,
       trailerFirst,
       primary,

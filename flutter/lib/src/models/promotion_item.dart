@@ -73,6 +73,10 @@ class PromotionItem {
   /// Video ad as a direct file, in the user's language or the closest one that has it.
   final String? trailerUrl;
 
+  /// Video ad as a YouTube link, in the user's language or the closest one that has it.
+  /// Play it in a web view, with the screenshots when it does not start.
+  final String? trailerYoutubeUrl;
+
   /// Still image shown in place of [trailerUrl] until it plays. Saved for offline use when [trailerFirst].
   final String? trailerPosterUrl;
 
@@ -98,6 +102,7 @@ class PromotionItem {
     this.creativeUrl,
     this.media = const [],
     this.trailerUrl,
+    this.trailerYoutubeUrl,
     this.trailerPosterUrl,
     this.trailerFirst = false,
     this.primary = true,
@@ -127,6 +132,8 @@ class PromotionItem {
           if (m is Map<String, dynamic>) PromotionMedia.fromJson(m),
       ],
       trailerUrl: (json['trailer_url'] ?? json['trailerUrl']) as String?,
+      trailerYoutubeUrl:
+          (json['trailer_youtube_url'] ?? json['trailerYoutubeUrl']) as String?,
       trailerPosterUrl:
           (json['trailer_poster_url'] ?? json['trailerPosterUrl']) as String?,
       trailerFirst: (json['trailer_first'] ?? json['trailerFirst']) == true,
@@ -149,6 +156,7 @@ class PromotionItem {
       if (creativeUrl != null) 'creative_url': creativeUrl,
       if (media.isNotEmpty) 'media': [for (final m in media) m.toJson()],
       if (trailerUrl != null) 'trailer_url': trailerUrl,
+      if (trailerYoutubeUrl != null) 'trailer_youtube_url': trailerYoutubeUrl,
       if (trailerPosterUrl != null) 'trailer_poster_url': trailerPosterUrl,
       if (trailerFirst) 'trailer_first': true,
       if (!primary) 'primary': false,

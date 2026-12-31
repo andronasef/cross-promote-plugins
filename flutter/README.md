@@ -27,7 +27,7 @@ dependencies:
     git:
       url: https://github.com/andronasef/cross-promote-plugins.git
       path: flutter
-      ref: v1.4.0
+      ref: v1.5.0
 ```
 
 ---

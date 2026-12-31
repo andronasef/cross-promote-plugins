@@ -152,7 +152,9 @@ Each folder's README has the code. Every app does the same steps:
 4. **Report** `recordImpression` when it is really seen, `recordClick` and open `click_url` on a tap,
    `recordDismiss` on the ×, and `appResumed` when the app comes back to the front.
 5. **Rewarded ads:** before each one, `nextRewardedPromotion()`. Got one: play its `trailer_url`
-   (`recordVideoStart`, then `recordVideoComplete` or `recordVideoClose`). No `trailer_url`: ask with `screenshots: true`
+   or `trailer_youtube_url` (`recordVideoStart`, then `recordVideoComplete` or `recordVideoClose`). YouTube needs its own player: a web view
+   with YouTube's IFrame player, loaded with an https base URL (YouTube refuses a page without one). No video, or it did not start in a
+   few seconds: ask with `screenshots: true`
    and show the app's screenshots for 20 seconds, a new one every 3, with the same reports. No × before the end, unless the video
    breaks. Got none: show the ad network's, then
    `recordOtherRewardedAd()`.
@@ -170,6 +172,8 @@ only a hash that changes every day. There is no secret key in the apps.
 
 | Version | What changed |
 | --- | --- |
+| 1.5.0 | `trailerYoutubeUrl` (Flutter, Expo): the video ad as a YouTube link (API v1.7, server 0.8.0). In Godot it is `trailer_youtube_url`, as before. |
+| 1.4.0 | Our rewarded ad without a video: the app's screenshots, with `nextRewardedPromotion(screenshots: true)`. |
 | 1.3.1 | `setLocale` (Flutter, Expo): a language change shows at once, no restart. Godot follows the game's language (`TranslationServer`). Works with the limits for every app (server 0.7.1). |
 | 1.3.0 | Asks the server at most once a day and saves icons and screenshots, so everything shows offline. `onEvent` for the app's own analytics, with three new events: `video_start`, `video_close`, `more_open`. App Preview: `trailerFirst` and the trailer cover `trailerPosterUrl` (API v1.6, server 0.7.0); video events take a placement and `element: preview`. |
 | 1.2.0 | Cards, our video in place of rewarded ads, the "More from us" page, settings from the dashboard. |

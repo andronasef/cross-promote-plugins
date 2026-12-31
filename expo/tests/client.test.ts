@@ -482,13 +482,13 @@ describe('cross-promote-rn: CrossPromoteClient & Facade', () => {
     const feedWith = (first: boolean) =>
       (async () =>
         Response.json({
-          promotions: [{ id: 'a', target_app_id: 'a', title: 'a', icon_url: 'icon', trailer_url: 'v.mp4', trailer_poster_url: 'cover', trailer_first: first }],
+          promotions: [{ id: 'a', target_app_id: 'a', title: 'a', icon_url: 'icon', trailer_url: 'v.mp4', trailer_poster_url: 'cover', trailer_youtube_url: 'yt', trailer_first: first }],
         })) as unknown as typeof fetch;
     const client = () =>
       new CrossPromoteClient({ baseUrl: 'https://promo.test', sourceAppId: 'host', cacheTtlMs: 0, prefetchImage: (url) => images.push(url) }, storage);
     globalThis.fetch = feedWith(true);
     const [promo] = await client().getPromotions();
-    expect(promo).toMatchObject({ trailerFirst: true, trailerPosterUrl: 'cover' });
+    expect(promo).toMatchObject({ trailerFirst: true, trailerPosterUrl: 'cover', trailerYoutubeUrl: 'yt' });
     await client().prefetch();
     expect(images).toContain('cover');
     images.length = 0;

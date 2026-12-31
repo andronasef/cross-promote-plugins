@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+
+- `trailerYoutubeUrl`: the video ad as a YouTube link (server 0.8.0). Play it in a web view in place of a rewarded ad, and show the screenshots when it does not start.
+- Screenshots now run 20 seconds, a new one every 3 (it is the app that times them).
+
 ## 1.4.0
 
 - `nextRewardedPromotion(screenshots: true)`: also gives an app that has no trailer, if it has screenshots. Show them full screen for 15 seconds, then give the reward and call `recordVideoComplete` as for a video. Without it nothing changes.

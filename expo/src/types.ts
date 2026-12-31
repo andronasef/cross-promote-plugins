@@ -25,6 +25,11 @@ export interface PromotionItem {
   media: PromotionMedia[];
   /** Video ad as a direct file, in the user's language or the closest one that has it. */
   trailerUrl?: string | null;
+  /**
+   * Video ad as a YouTube link, in the user's language or the closest one that has it.
+   * Play it in a web view, with the screenshots when it does not start.
+   */
+  trailerYoutubeUrl?: string | null;
   /** Still image shown in place of the trailer until it plays. Saved for offline use when `trailerFirst`. */
   trailerPosterUrl?: string | null;
   /**

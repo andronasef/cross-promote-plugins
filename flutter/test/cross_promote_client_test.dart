@@ -543,7 +543,7 @@ void main() {
     test('the trailer cover is saved only when the trailer comes first', () {
       PromotionItem promo(bool first) => PromotionItem.fromJson({
             'id': 'a', 'target_app_id': 'a', 'title': 'a', 'click_url': '', 'icon_url': 'icon',
-            'trailer_url': 'trailer.mp4', 'trailer_poster_url': 'cover', 'trailer_first': first,
+            'trailer_url': 'trailer.mp4', 'trailer_poster_url': 'cover', 'trailer_youtube_url': 'yt', 'trailer_first': first,
             'media': [{'type': 'screenshot', 'url': 'shot'}],
           });
       expect(imagesOf(promo(true), 4), ['icon', 'cover', 'shot']);
