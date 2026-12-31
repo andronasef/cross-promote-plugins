@@ -74,7 +74,7 @@ A trailer on **YouTube** (`trailer_youtube_url`) is the first picture of its car
 table, and a tap opens it over the whole screen, from the start, with sound. When it ends, the app's icon, name, line and
 "Download now" take its place, as at the end of the rewarded ad.
 
-In Godot, which plays only Ogg Theora, show the cover with a play button that opens the trailer, or play `trailer_youtube_url` (server 0.8.0) with a [YouTube player](https://github.com/andronasef/godot-youtube-video-player).
+In Godot, which plays only Ogg Theora, play `trailer_youtube_url` (server 0.8.0) with a [YouTube player](https://github.com/andronasef/godot-youtube-video-player). For a video inside a card use its `touches = false`, `zoom` and `cover_first`: swipes still scroll the list and a tap is the card's. The player is above the game, so hide it while anything opens over the card.
 
 ## Limits, set in the dashboard
 
