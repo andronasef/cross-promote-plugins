@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/config.dart';
+import '../models/event.dart';
 import '../models/promotion_item.dart';
+import '../storage/image_store.dart';
 import '../storage/storage_adapter.dart';
 import '../utils/url_helper.dart';
 
@@ -15,12 +18,15 @@ class CrossPromoteClient {
   final bool _ownsHttpClient;
 
   static const String _storageKeyPrefix = 'cross_promote_feed_v1_';
+
   /// Placement name of the "More from us" page. Showings there do not count toward the limits.
   static const String placementMore = 'more';
 
   /// Placement name of our video in place of a rewarded ad.
   static const String placementRewarded = 'rewarded';
 
+  final Map<String, Future<CachedFeedData?>> _refreshing = {};
+  final Map<String, String> _names = {};
   Future<SeenApps>? _seen;
   Future<Map<String, dynamic>>? _pace;
   String? _cardPlacement;
@@ -34,7 +40,8 @@ class CrossPromoteClient {
         _httpClient = httpClient ?? http.Client(),
         _ownsHttpClient = httpClient == null;
 
-  String _cacheKey(bool more) => '$_storageKeyPrefix${config.sourceAppId}${more ? '_more' : ''}';
+  String _cacheKey(bool more) =>
+      '$_storageKeyPrefix${config.sourceAppId}${more ? '_more' : ''}';
   String get _paceKey => 'cross_promote_pace_v1_${config.sourceAppId}';
 
   /// Generates a unique client event ID for impression deduplication.
@@ -62,7 +69,8 @@ class CrossPromoteClient {
       }();
 
   /// Updates what this user saw. Returns how many times they have seen the app.
-  Future<int> _remember(String targetAppId, String eventType, String? placement) async {
+  Future<int> _remember(
+      String targetAppId, String eventType, String? placement) async {
     final seen = await _loadSeen();
     if (eventType == 'click') {
       seen.noteClicked(targetAppId);
@@ -70,9 +78,12 @@ class CrossPromoteClient {
     } else if (eventType == 'impression' && placement != placementMore) {
       seen.noteShown(targetAppId, DateTime.now());
       await _storage.write(_seenKey, seen.serialize());
-      if (placement != null && (placement == _cardPlacement || placement == placementRewarded)) {
+      if (placement != null &&
+          (placement == _cardPlacement || placement == placementRewarded)) {
         final pace = await _loadPace();
-        placement == placementRewarded ? pace['rewarded'] = 0 : pace['seen'] = true;
+        placement == placementRewarded
+            ? pace['rewarded'] = 0
+            : pace['seen'] = true;
         await _savePace();
       }
     }
@@ -81,10 +92,16 @@ class CrossPromoteClient {
 
   /// Leaves out this app itself, and apps that reached the show limit or were tapped.
   Future<List<PromotionItem>> _visible(CachedFeedData feed, bool more) async {
+    for (final promo in feed.promotions) {
+      _names[promo.targetAppId] = promo.title;
+    }
     if (more) {
       // The user asked for this page: nothing is hidden, and each group gets a new order every time.
       final items = _filterSelfExclusion(feed.promotions)..shuffle();
-      return [...items.where((p) => p.primary), ...items.where((p) => !p.primary)];
+      return [
+        ...items.where((p) => p.primary),
+        ...items.where((p) => !p.primary)
+      ];
     }
     final seen = await _loadSeen();
     final now = DateTime.now();
@@ -93,18 +110,21 @@ class CrossPromoteClient {
         .toList();
   }
 
-  /// Retrieves promotions with offline resilience & Stale-While-Revalidate (SWR) caching.
+  /// The promotions to show now. Saved ones come back at once, also with no internet, and are refreshed behind
+  /// the scenes when older than [CrossPromoteConfig.cacheTtl].
   Future<List<PromotionItem>> getPromotions({
     bool forceRefresh = false,
     int? limit,
     String? locale,
     String? os,
   }) =>
-      _load(false, forceRefresh: forceRefresh, limit: limit, locale: locale, os: os);
+      _load(false,
+          forceRefresh: forceRefresh, limit: limit, locale: locale, os: os);
 
   /// Every app for a "More from us" page, in a new order each time, the closest ones first.
   /// The show limits do not apply. Which apps it lists is set in the dashboard.
-  Future<List<PromotionItem>> getMoreApps({bool forceRefresh = false, String? locale, String? os}) =>
+  Future<List<PromotionItem>> getMoreApps(
+          {bool forceRefresh = false, String? locale, String? os}) =>
       _load(true, forceRefresh: forceRefresh, locale: locale, os: os);
 
   Future<List<PromotionItem>> _load(
@@ -114,94 +134,109 @@ class CrossPromoteClient {
     String? locale,
     String? os,
   }) async {
-    // 1. Check local cache
-    CachedFeedData? cached;
-    try {
-      final raw = await _storage.read(_cacheKey(more));
-      cached = CachedFeedData.deserialize(raw);
-    } catch (_) {
-      // Ignore cache read failures
+    final cached = await _read(more);
+    if (cached != null &&
+        !forceRefresh &&
+        cached.locale == (locale ?? config.locale)) {
+      final items = await _visible(cached, more);
+      if (!cached.isFresh(config.cacheTtl)) {
+        unawaited(_refresh(more, cached, limit: limit, locale: locale, os: os));
+      }
+      return items;
     }
 
-    if (cached != null && !forceRefresh) {
-      final safeCached = await _visible(cached, more);
-      // Trigger background revalidation (SWR)
-      unawaited(_revalidate(
-        more,
-        cachedEtag: cached.etag,
-        limit: limit,
-        locale: locale,
-        os: os,
-      ));
-
-      return safeCached;
-    }
-
-    // 2. Fetch fresh promotions from API
-    try {
-      final result = await _fetchNetwork(
-        more,
-        cachedEtag: forceRefresh ? null : cached?.etag,
-        limit: limit,
-        locale: locale,
-        os: os,
-      );
-
-      if (result.isNotModified && cached != null) {
-        // Cache is still valid per server HTTP 304
-        return await _visible(cached, more);
-      }
-
-      if (result.promotions != null) {
-        final safeItems = _filterSelfExclusion(result.promotions!);
-        final newCache = CachedFeedData(
-          promotions: safeItems,
-          rules: result.rules,
-          etag: result.etag,
-          cachedAt: DateTime.now(),
-        );
-        await _storage.write(_cacheKey(more), CachedFeedData.serialize(newCache));
-        return await _visible(newCache, more);
-      }
-    } catch (_) {
-      // On network failure, fallback to stale cache if available
-      if (cached != null) {
-        return await _visible(cached, more);
-      }
-    }
-
-    return const [];
+    // Nothing saved in this language yet. Without a connection, another language is better than nothing.
+    final feed = await _refresh(more, forceRefresh ? null : cached,
+            limit: limit, locale: locale, os: os) ??
+        cached;
+    return feed == null ? const [] : await _visible(feed, more);
   }
 
-  /// Background revalidation worker for SWR pattern.
-  Future<void> _revalidate(
-    bool more, {
-    String? cachedEtag,
-    int? limit,
-    String? locale,
-    String? os,
-  }) async {
+  Future<CachedFeedData?> _read(bool more) async {
     try {
-      final result = await _fetchNetwork(
-        more,
-        cachedEtag: cachedEtag,
-        limit: limit,
-        locale: locale,
-        os: os,
-      );
+      return CachedFeedData.deserialize(await _storage.read(_cacheKey(more)));
+    } catch (_) {
+      return null;
+    }
+  }
 
-      if (result.promotions != null) {
-        final safeItems = _filterSelfExclusion(result.promotions!);
-        final newCache = CachedFeedData(
-          promotions: safeItems,
-          rules: result.rules,
-          etag: result.etag,
+  /// Asks the server and saves the answer. null when that failed. Same requests at the same time are sent once.
+  Future<CachedFeedData?> _refresh(bool more, CachedFeedData? cached,
+      {int? limit, String? locale, String? os}) {
+    locale ??= config.locale;
+    return _refreshing['$more $limit $locale $os'] ??= () async {
+      try {
+        final sameLocale = cached?.locale == locale;
+        final result = await _fetchNetwork(more,
+            cachedEtag: sameLocale ? cached?.etag : null,
+            limit: limit,
+            locale: locale,
+            os: os);
+        final unchanged = result.isNotModified;
+        if (unchanged && cached == null) return null;
+        final feed = CachedFeedData(
+          promotions: unchanged
+              ? cached!.promotions
+              : _filterSelfExclusion(result.promotions!),
+          rules: unchanged ? cached!.rules : result.rules,
+          etag: unchanged ? cached!.etag : result.etag,
+          locale: locale,
           cachedAt: DateTime.now(),
         );
-        await _storage.write(_cacheKey(more), CachedFeedData.serialize(newCache));
+        try {
+          await _storage.write(_cacheKey(more), CachedFeedData.serialize(feed));
+        } catch (_) {
+          // Shown now, asked for again next time
+        }
+        return feed;
+      } catch (_) {
+        return null;
+      } finally {
+        unawaited(_refreshing.remove('$more $limit $locale $os'));
       }
-    } catch (_) {
-      // Silent error during background revalidation
+    }();
+  }
+
+  /// Call once per app open, without waiting for it. Gets everything ready for a phone with no internet:
+  /// the cards, the "More from us" list, and their icons and first screenshots, never videos.
+  /// Asks the server only when [CrossPromoteConfig.cacheTtl] has passed (default: once a day).
+  ///
+  /// Images go to [CrossPromoteConfig.imageCache], by default the cache `CachedNetworkImage` reads,
+  /// so drawing them with `CachedNetworkImage` shows them offline. Each is downloaded once.
+  Future<void> prefetch({String? locale}) async {
+    final feeds = <CachedFeedData>[];
+    for (final more in [false, true]) {
+      final cached = await _read(more);
+      final current = cached != null &&
+          cached.isFresh(config.cacheTtl) &&
+          cached.locale == (locale ?? config.locale);
+      final feed = current
+          ? cached
+          : await _refresh(more, cached, locale: locale) ?? cached;
+      if (feed != null) feeds.add(feed);
+    }
+    if (!config.saveImages || feeds.isEmpty) return;
+    final perApp = [
+      for (final feed in feeds)
+        for (final promo in feed.promotions)
+          imagesOf(promo, config.savedScreenshots),
+    ];
+    // One picture of every app before the second of any, so an interrupted download still helps all.
+    final urls = {
+      for (var i = 0; i <= config.savedScreenshots; i++)
+        for (final list in perApp)
+          if (i < list.length) list[i],
+    };
+    final cache = config.imageCache ?? DefaultCacheManager();
+    var failures = 0;
+    for (final url in urls) {
+      try {
+        if (await cache.getFileFromCache(url) == null)
+          await cache.downloadFile(url);
+      } catch (_) {
+        if (++failures >= 3)
+          return; // No connection: the rest is tried on the next open
+      }
     }
   }
 
@@ -228,9 +263,8 @@ class CrossPromoteClient {
         'If-None-Match': cachedEtag,
     };
 
-    final response = await _httpClient
-        .get(uri, headers: headers)
-        .timeout(config.timeout);
+    final response =
+        await _httpClient.get(uri, headers: headers).timeout(config.timeout);
 
     if (response.statusCode == 304) {
       return _FeedFetchResult(isNotModified: true);
@@ -238,7 +272,8 @@ class CrossPromoteClient {
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final decoded = jsonDecode(response.body);
-      final rawPromotions = (decoded is Map ? decoded['promotions'] : null) as List? ?? [];
+      final rawPromotions =
+          (decoded is Map ? decoded['promotions'] : null) as List? ?? [];
       final items = rawPromotions
           .whereType<Map<String, dynamic>>()
           .map((m) => PromotionItem.fromJson(m))
@@ -285,23 +320,74 @@ class CrossPromoteClient {
           deviceOs: deviceOs, placement: placement, element: element),
     );
     unawaited(_record('click', campaignId, targetAppId,
-        eventId: eventId, deviceOs: deviceOs, placement: placement, element: element));
+        eventId: eventId,
+        deviceOs: deviceOs,
+        placement: placement,
+        element: element));
   }
 
   /// The user closed the promotion with the ×.
-  void recordDismiss({required String campaignId, required String targetAppId, String? placement}) =>
-      unawaited(_record('dismiss', campaignId, targetAppId, placement: placement));
+  void recordDismiss(
+          {required String campaignId,
+          required String targetAppId,
+          String? placement}) =>
+      unawaited(
+          _record('dismiss', campaignId, targetAppId, placement: placement));
 
   /// The user watched the trailer to the end.
-  void recordVideoComplete({required String campaignId, required String targetAppId, String? placement}) =>
-      unawaited(_record('video_complete', campaignId, targetAppId, placement: placement));
+  void recordVideoComplete(
+          {required String campaignId,
+          required String targetAppId,
+          String? placement}) =>
+      unawaited(_record('video_complete', campaignId, targetAppId,
+          placement: placement));
+
+  /// Our video started playing: in place of a rewarded ad by default, or as a card's App Preview
+  /// (pass the card's [placement] and `element: 'preview'`). Goes to the app's analytics only.
+  void recordVideoStart(
+          {required String targetAppId, String? placement, String? element}) =>
+      unawaited(_tell(CrossPromoteEvent(
+          type: 'video_start',
+          targetAppId: targetAppId,
+          targetAppName: _names[targetAppId],
+          placement: placement ?? placementRewarded,
+          element: element)));
+
+  /// Our video was closed or scrolled away before the end, after [seconds]. Same parameters as
+  /// [recordVideoStart]. Goes to the app's analytics only.
+  void recordVideoClose(
+          {required String targetAppId,
+          required int seconds,
+          String? placement,
+          String? element}) =>
+      unawaited(_tell(CrossPromoteEvent(
+          type: 'video_close',
+          targetAppId: targetAppId,
+          targetAppName: _names[targetAppId],
+          placement: placement ?? placementRewarded,
+          element: element,
+          seconds: seconds)));
+
+  /// The user opened the "More from us" page, listing [apps] apps. Goes to the app's analytics only.
+  void recordMoreOpen({required int apps}) => unawaited(_tell(CrossPromoteEvent(
+      type: 'more_open', placement: placementMore, apps: apps)));
+
+  /// Hands one event to [CrossPromoteConfig.onEvent]. An error there is ignored.
+  Future<void> _tell(CrossPromoteEvent event) async {
+    try {
+      await config.onEvent?.call(event);
+    } catch (_) {
+      // The app's own analytics must not stop anything
+    }
+  }
 
   /// Call when the app comes back to the front. Back within 5 seconds of a tap means the tap was
   /// probably an accident, and is reported as such.
   void appResumed() {
     final click = _lastClick;
     _lastClick = null;
-    if (click != null && DateTime.now().difference(click.at) < const Duration(seconds: 5)) {
+    if (click != null &&
+        DateTime.now().difference(click.at) < const Duration(seconds: 5)) {
       unawaited(click.send());
     }
   }
@@ -320,6 +406,18 @@ class CrossPromoteClient {
       shows = await _remember(targetAppId, eventType, placement);
     } catch (_) {
       // A storage failure must not stop telemetry
+    }
+    try {
+      await _tell(CrossPromoteEvent(
+        type: eventType,
+        targetAppId: targetAppId,
+        targetAppName: _names[targetAppId],
+        placement: placement,
+        element: element,
+        shows: shows,
+      ));
+    } catch (_) {
+      // Never stops our own count
     }
     try {
       final payload = {
@@ -352,7 +450,8 @@ class CrossPromoteClient {
 
   Future<Map<String, dynamic>> _loadPace() => _pace ??= () async {
         try {
-          return jsonDecode(await _storage.read(_paceKey) ?? '{}') as Map<String, dynamic>;
+          return jsonDecode(await _storage.read(_paceKey) ?? '{}')
+              as Map<String, dynamic>;
         } catch (_) {
           return <String, dynamic>{};
         }
@@ -368,7 +467,8 @@ class CrossPromoteClient {
 
   Future<ShowRules> _cachedRules() async {
     try {
-      final cached = CachedFeedData.deserialize(await _storage.read(_cacheKey(false)));
+      final cached =
+          CachedFeedData.deserialize(await _storage.read(_cacheKey(false)));
       return cached?.rules ?? const ShowRules();
     } catch (_) {
       return const ShowRules();
@@ -380,11 +480,13 @@ class CrossPromoteClient {
   ///
   /// One open in every N gets a card, at random. N is set in the dashboard (default 5, 0 = never); [every] overrides it. A card nobody saw stays due on the next opens, until
   /// [recordImpression] is called with that placement. The first session never gets one.
-  Future<String?> startSession(List<String> cardPlacements, {int? every}) async {
+  Future<String?> startSession(List<String> cardPlacements,
+      {int? every}) async {
     every ??= (await _cachedRules()).cardEvery;
     final pace = await _loadPace();
     final random = Random();
-    final open = (pace['open'] as int?) ?? -1; // opens in the current round; -1 = first launch ever
+    final open = (pace['open'] as int?) ??
+        -1; // opens in the current round; -1 = first launch ever
     final pick = 1 + random.nextInt(max(1, every));
     _cardPlacement = null;
     if (open < 0) {
@@ -394,8 +496,12 @@ class CrossPromoteClient {
       if (open + 1 > every && pace['seen'] == true) {
         pace.addAll({'open': 1, 'pick': pick, 'seen': false});
       }
-      final due = min(pace['pick'] as int, every); // the setting may have changed since it was picked
-      if (every > 0 && pace['seen'] != true && (pace['open'] as int) >= due && cardPlacements.isNotEmpty) {
+      final due = min(pace['pick'] as int,
+          every); // the setting may have changed since it was picked
+      if (every > 0 &&
+          pace['seen'] != true &&
+          (pace['open'] as int) >= due &&
+          cardPlacements.isNotEmpty) {
         _cardPlacement = cardPlacements[random.nextInt(cardPlacements.length)];
       }
     }
@@ -424,7 +530,7 @@ class CrossPromoteClient {
     await _savePace();
   }
 
-  /// Clears stored cached promotions for the current source app.
+  /// Clears the saved promotions. Images stay in the image cache; what this user already saw stays.
   Future<void> clearCache() async {
     await _storage.delete(_cacheKey(false));
     await _storage.delete(_cacheKey(true));

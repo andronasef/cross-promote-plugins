@@ -94,7 +94,7 @@ describe('cross-promote-rn: CrossPromoteClient & Facade', () => {
   it('serves cached promotions immediately and revalidates in background (RN-02, RN-03)', async () => {
     // Pre-seed storage
     const preseedData = {
-      cachedAt: Date.now(),
+      cachedAt: Date.now() - 2 * 86_400_000,
       etag: 'etag_cached_rn',
       promotions: [
         CrossPromoteClient.normalizePromotion({
@@ -409,5 +409,121 @@ describe('cross-promote-rn: CrossPromoteClient & Facade', () => {
       for (let i = 0; i < 5; i++) await show(client, 'a');
       expect(await ids(client)).toEqual(['a', 'b']);
     });
+  });
+
+  it('prefetch gets both lists and the first images once, never videos; a new language is asked for at once', async () => {
+    const asked: string[] = [];
+    const images: string[] = [];
+    let online = true;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (!online) throw new Error('offline');
+      const url = new URL(String(input));
+      asked.push(url.searchParams.get('view') ?? 'cards');
+      const media = ['banner', 'screenshot', 'video', 'screenshot'].map((type) => ({
+        type, url: type, thumbnail_url: type === 'video' ? 'thumb' : null,
+      }));
+      return Response.json({
+        promotions: [{ id: 'a', target_app_id: 'a', title: url.searchParams.get('locale'), icon_url: 'icon', trailer_url: 'trailer', media }],
+      });
+    }) as typeof fetch;
+    const newClient = (locale: string, cacheTtlMs?: number) =>
+      new CrossPromoteClient(
+        { baseUrl: 'https://promo.test', sourceAppId: 'host', locale, cacheTtlMs, savedScreenshots: 2, prefetchImage: (url) => images.push(url) },
+        storage
+      );
+
+    await newClient('en').prefetch();
+    expect(asked).toEqual(['cards', 'more']);
+    expect(images).toEqual(['icon', 'screenshot', 'thumb']);
+    await newClient('en').prefetch();
+    expect(asked).toHaveLength(2);
+    await newClient('en', 0).prefetch();
+    expect(asked).toHaveLength(4);
+
+    const ar = newClient('ar');
+    const [one] = await Promise.all([ar.getPromotions(), ar.getPromotions()]);
+    expect(one[0].title).toBe('ar');
+    expect(asked).toHaveLength(5);
+
+    online = false;
+    expect((await newClient('fr').getPromotions())[0].title).toBe('ar');
+    expect(await newClient('en', 0).getMoreApps()).toHaveLength(1);
+  });
+
+  it('saves the trailer cover only when the trailer comes first', async () => {
+    const images: string[] = [];
+    const feedWith = (first: boolean) =>
+      (async () =>
+        Response.json({
+          promotions: [{ id: 'a', target_app_id: 'a', title: 'a', icon_url: 'icon', trailer_url: 'v.mp4', trailer_poster_url: 'cover', trailer_first: first }],
+        })) as unknown as typeof fetch;
+    const client = () =>
+      new CrossPromoteClient({ baseUrl: 'https://promo.test', sourceAppId: 'host', cacheTtlMs: 0, prefetchImage: (url) => images.push(url) }, storage);
+    globalThis.fetch = feedWith(true);
+    const [promo] = await client().getPromotions();
+    expect(promo).toMatchObject({ trailerFirst: true, trailerPosterUrl: 'cover' });
+    await client().prefetch();
+    expect(images).toContain('cover');
+    images.length = 0;
+    globalThis.fetch = feedWith(false);
+    await client().prefetch();
+    expect(images).not.toContain('cover');
+  });
+
+  it('with no connection images stop after 3 failures', async () => {
+    globalThis.fetch = (async () =>
+      Response.json({
+        promotions: ['a', 'b', 'c', 'd'].map((id) => ({ id, target_app_id: id, title: id, icon_url: id })),
+      })) as typeof fetch;
+    let tries = 0;
+    await new CrossPromoteClient(
+      {
+        baseUrl: 'https://promo.test',
+        sourceAppId: 'host',
+        prefetchImage: async () => {
+          tries++;
+          throw new Error('offline');
+        },
+      },
+      storage
+    ).prefetch();
+    expect(tries).toBe(3);
+  });
+
+  it('every event also goes to the app, and an error there changes nothing', async () => {
+    const events: { name: string; parameters: Record<string, string | number> }[] = [];
+    let posted = 0;
+    globalThis.fetch = (async (_: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') posted++;
+      return Response.json({ promotions: [{ id: 'a', campaign_id: 'c', target_app_id: 'a', title: 'App A' }] });
+    }) as typeof fetch;
+    const client = new CrossPromoteClient(
+      {
+        baseUrl: 'https://promo.test',
+        sourceAppId: 'host',
+        onEvent: (e) => {
+          events.push(e);
+          throw new Error('app analytics broke');
+        },
+      },
+      storage
+    );
+    await client.getPromotions();
+    client.recordClick({ campaignId: 'c', targetAppId: 'a', placement: 'folders', element: 'button' });
+    await Bun.sleep(5);
+    client.recordVideoStart({ targetAppId: 'a' });
+    client.recordVideoClose({ targetAppId: 'a', seconds: 4 });
+    client.recordMoreOpen({ apps: 6 });
+    await Bun.sleep(5);
+    expect(events.map((e) => e.name)).toEqual([
+      'cross_promote_click', 'cross_promote_video_start', 'cross_promote_video_close', 'cross_promote_more_open',
+    ]);
+    expect(events[0].parameters).toEqual({
+      target_app_id: 'a', target_app_name: 'App A', placement: 'folders', element: 'button', shows: 0,
+    });
+    expect(events[2].parameters).toEqual({ target_app_id: 'a', target_app_name: 'App A', placement: 'rewarded', seconds: 4 });
+    expect(events[3].parameters).toEqual({ placement: 'more', apps: 6 });
+    // Only the click goes to our server; the other three are for the app's analytics.
+    expect(posted).toBe(1);
   });
 });

@@ -5,6 +5,7 @@ import type {
   PromotionItem,
   RecordTelemetryOptions,
   CrossPromoteStorage,
+  VideoEventOptions,
 } from './types.js';
 
 export * from './types.js';
@@ -62,6 +63,26 @@ export class CrossPromote {
    */
   static recordClick(options: RecordTelemetryOptions): void {
     this.client.recordClick(options);
+  }
+
+  /** Call once per app open: saves promotions and images for offline use. */
+  static async prefetch(options?: { locale?: string }): Promise<void> {
+    return this.client.prefetch(options);
+  }
+
+  /** Our video started. Goes to the app's analytics only. */
+  static recordVideoStart(options: VideoEventOptions): void {
+    this.client.recordVideoStart(options);
+  }
+
+  /** Our video was closed before the end. Goes to the app's analytics only. */
+  static recordVideoClose(options: VideoEventOptions & { seconds: number }): void {
+    this.client.recordVideoClose(options);
+  }
+
+  /** The "More from us" page opened. Goes to the app's analytics only. */
+  static recordMoreOpen(options: { apps: number }): void {
+    this.client.recordMoreOpen(options);
   }
 
   /** Every app for a "More from us" page, in a new order each time. The show limits do not apply. */

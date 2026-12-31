@@ -1,6 +1,6 @@
 name: cross_promote_flutter
-description: Pure headless, low-latency cross-promotion SDK for Flutter with offline SWR caching and telemetry tracking.
-version: 1.2.0
+description: Headless cross-promotion SDK for Flutter. Keeps promotions and their images for offline use and sends events to your own analytics too.
+version: 1.3.0
 publish_to: none
 repository: https://github.com/andronasef/cross-promote-plugins
 
@@ -8,6 +8,9 @@ environment:
   sdk: '>=3.0.0 <4.0.0'
 
 dependencies:
+  flutter:
+    sdk: flutter
+  flutter_cache_manager: ^3.6.0
   http: ^1.2.0
 
 dev_dependencies:

@@ -81,8 +81,8 @@ class SeenApps {
     final seen = SeenApps();
     try {
       final json = jsonDecode(raw ?? '{}') as Map<String, dynamic>;
-      (json['shown_at'] as Map<String, dynamic>? ?? {}).forEach(
-          (id, times) => seen._shownAt[id] = (times as List).cast<int>().toList());
+      (json['shown_at'] as Map<String, dynamic>? ?? {}).forEach((id, times) =>
+          seen._shownAt[id] = (times as List).cast<int>().toList());
       seen._clicked.addAll((json['clicked'] as List? ?? []).cast<String>());
     } catch (_) {
       // Start counting again on a corrupted payload
@@ -90,7 +90,8 @@ class SeenApps {
     return seen;
   }
 
-  String serialize() => jsonEncode({'shown_at': _shownAt, 'clicked': _clicked.toList()});
+  String serialize() =>
+      jsonEncode({'shown_at': _shownAt, 'clicked': _clicked.toList()});
 
   void noteShown(String targetAppId, DateTime now) {
     final times = _shownAt.putIfAbsent(targetAppId, () => [])
@@ -109,8 +110,11 @@ class SeenApps {
     final max = rules.maxShows;
     if (max == null) return true;
     final days = rules.perDays;
-    final since = days == null ? 0 : now.millisecondsSinceEpoch - days * Duration.millisecondsPerDay;
-    return (_shownAt[targetAppId] ?? const []).where((t) => t > since).length < max;
+    final since = days == null
+        ? 0
+        : now.millisecondsSinceEpoch - days * Duration.millisecondsPerDay;
+    return (_shownAt[targetAppId] ?? const []).where((t) => t > since).length <
+        max;
   }
 }
 
@@ -118,23 +122,29 @@ class CachedFeedData {
   final List<PromotionItem> promotions;
   final ShowRules? rules;
   final String? etag;
+
+  /// The language it was asked for in.
+  final String? locale;
   final DateTime cachedAt;
 
   const CachedFeedData({
     required this.promotions,
     this.rules,
     this.etag,
+    this.locale,
     required this.cachedAt,
   });
 
   bool isFresh(Duration ttl) {
-    return DateTime.now().difference(cachedAt) < ttl;
+    return DateTime.now().difference(cachedAt).abs() <
+        ttl; // abs: the phone's clock may have been moved back
   }
 
   Map<String, dynamic> toJson() {
     return {
       'cached_at': cachedAt.toIso8601String(),
       if (etag != null) 'etag': etag,
+      if (locale != null) 'locale': locale,
       if (rules != null) 'rules': rules!.toJson(),
       'promotions': promotions.map((p) => p.toJson()).toList(),
     };
@@ -159,6 +169,7 @@ class CachedFeedData {
           ? ShowRules.fromJson(json['rules'] as Map<String, dynamic>)
           : null,
       etag: etag,
+      locale: json['locale'] as String?,
       cachedAt: cachedAt,
     );
   }

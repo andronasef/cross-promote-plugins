@@ -9,7 +9,8 @@ Grow your portfolio app installs organically at **zero ad network fees** using i
 ## Features
 
 - **Pure Headless:** Zero opinionated UI widgets bundled. Full freedom to design native React Native components matching your app's exact design language.
-- **Fast Cold-Start & SWR:** Returns locally cached promotions in `<1ms`, then revalidates in the background with `If-None-Match` HTTP 304 caching.
+- **Works offline:** `prefetch` saves the promotions, and each app's icon and first screenshots through your image library (`prefetchImage`). It asks the server at most once a day.
+- **Your analytics:** every event also goes to `onEvent`, ready for Firebase and the others. The list is in the [main README](../README.md#events).
 - **Client-Side Self-Exclusion:** Defense-in-depth guarantee ensuring your host app never promotes itself (`target_app_id !== sourceAppId`).
 - **Fire-and-Forget Telemetry:** Asynchronous impression & click logging with deduplicated client event IDs that never block navigation or UI threads.
 - **Dual Casing Resilience:** Fully typed interfaces supporting both `camelCase` and `snake_case` attributes.
@@ -22,8 +23,8 @@ Grow your portfolio app installs organically at **zero ad network fees** using i
 Not on npm. Install the built package from the GitHub release:
 
 ```bash
-npx expo install @react-native-async-storage/async-storage
-npm install https://github.com/andronasef/cross-promote-plugins/releases/download/v1.2.0/cross-promote-rn-1.2.0.tgz   # or: yarn add / bun add
+npx expo install @react-native-async-storage/async-storage expo-image
+npm install https://github.com/andronasef/cross-promote-plugins/releases/download/v1.3.0/cross-promote-rn-1.3.0.tgz   # or: yarn add / bun add
 ```
 
 ---
@@ -37,17 +38,20 @@ Call `CrossPromote.init` during your app startup (e.g. in `App.tsx` or root layo
 ```typescript
 import { CrossPromote } from 'cross-promote-rn';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Image } from 'expo-image';
 
 CrossPromote.init(
   {
     baseUrl: 'https://promo.myportfolio.com', // or with /api/v1
     sourceAppId: 'app_my_rn_game',           // registered ID of this app
-    cacheTtlMs: 3600000,                     // optional local cache duration (1 hr)
     deviceOs: 'ios',                         // optional 'ios' | 'android'
     locale: 'en-US',                         // optional BCP-47 locale tag
+    prefetchImage: (url) => Image.prefetch(url, 'disk'), // saves icons and screenshots for offline use
+    onEvent: (e) => analytics().logEvent(e.name, e.parameters), // your analytics
   },
-  AsyncStorage // optional custom storage adapter
+  AsyncStorage // pass it, or everything is forgotten on restart
 );
+CrossPromote.prefetch(); // once per open, without waiting: promotions and images for offline use
 ```
 
 ---
@@ -55,8 +59,11 @@ CrossPromote.init(
 ### 2. Fetch Promotions
 
 ```typescript
-// Returns cached items immediately (<1ms) and triggers background SWR
+// The saved ones at once, also offline. Asked for again when a day has passed.
 const promotions = await CrossPromote.getPromotions();
+
+// Draw pictures with expo-image's <Image>, which reads the cache prefetch filled
+<Image source={promotions[0].iconUrl} cachePolicy="disk" />
 
 // Or force a fresh network sync
 const fresh = await CrossPromote.getPromotions({ forceRefresh: true });
@@ -114,6 +121,11 @@ await CrossPromote.recordOtherRewardedAd();
 
 // "More from us" page: no limits, new order every time
 const apps = await CrossPromote.getMoreApps(); // use PLACEMENT_MORE
+
+// App Preview: promo.trailerFirst = draw promo.trailerUrl as the card's first picture (expo-video).
+// On a card it plays by itself, muted; on the "More from us" page show promo.trailerPosterUrl (or the first
+// screenshot) and load the video only on a tap. Report it like this:
+CrossPromote.recordVideoStart({ targetAppId: promo.targetAppId, placement: 'folders', element: 'preview' });
 ```
 
 ---

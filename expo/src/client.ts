@@ -1,4 +1,5 @@
 import type {
+  CrossPromoteEventType,
   EventType,
   CrossPromoteConfig,
   GetPromotionsOptions,
@@ -6,6 +7,7 @@ import type {
   RecordTelemetryOptions,
   ShowRules,
   CrossPromoteStorage,
+  VideoEventOptions,
 } from './types.js';
 import { normalizeBaseUrl, buildFeedUrl, buildEventsUrl } from './url-helper.js';
 import {
@@ -26,6 +28,25 @@ export const PLACEMENT_REWARDED = 'rewarded';
 /** open = opens in the current round, pick = the open that gets a card, rewarded = other rewarded ads since ours. */
 type Pace = { open?: number; pick?: number; seen?: boolean; rewarded?: number };
 
+const DAY = 86_400_000;
+
+/**
+ * The images worth saving for one app: its icon, the trailer's cover when the trailer comes first, then its first
+ * pictures. Banners only when there is nothing else.
+ */
+function imagesOf(promo: PromotionItem, screenshots: number): string[] {
+  const media = (banner: boolean) =>
+    promo.media
+      .filter((m) => (m.type === 'banner') === banner)
+      .map((m) => (m.type === 'video' ? m.thumbnailUrl : m.url));
+  let shots = media(false).filter(Boolean);
+  if (!shots.length) shots = media(true);
+  if (!shots.length) shots = [promo.creativeUrl ?? null];
+  return [promo.iconUrl, promo.trailerFirst ? promo.trailerPosterUrl : null, ...shots.slice(0, screenshots)].filter(
+    (url): url is string => !!url
+  );
+}
+
 const randomInt = (max: number) => Math.floor(Math.random() * max);
 
 function shuffled<T>(items: T[]): T[] {
@@ -42,6 +63,8 @@ export class CrossPromoteClient {
   private readonly storage: CrossPromoteStorage;
   private readonly seenKey: string;
   private readonly paceKey: string;
+  private readonly refreshing = new Map<string, Promise<CachedFeedPayload | null>>();
+  private readonly names = new Map<string, string>();
   private seen?: Promise<SeenApps>;
   private pace?: Promise<Pace>;
   private cardPlacement: string | null = null;
@@ -51,7 +74,7 @@ export class CrossPromoteClient {
     this.config = {
       ...config,
       baseUrl: normalizeBaseUrl(config.baseUrl),
-      cacheTtlMs: config.cacheTtlMs ?? 3600000,
+      cacheTtlMs: config.cacheTtlMs ?? DAY,
       timeoutMs: config.timeoutMs ?? 5000,
     };
     this.storage = resolveStorage(customStorage);
@@ -89,6 +112,8 @@ export class CrossPromoteClient {
       (m: any) => ({ type: m.type, url: m.url, thumbnailUrl: m.thumbnail_url ?? m.thumbnailUrl ?? null })
     );
     const trailerUrl = (raw.trailer_url ?? raw.trailerUrl ?? null) as string | null;
+    const trailerPosterUrl = (raw.trailer_poster_url ?? raw.trailerPosterUrl ?? null) as string | null;
+    const trailerFirst = (raw.trailer_first ?? raw.trailerFirst) === true;
     const primary = raw.primary !== false;
     const category = (raw.category as string) || null;
     const clickUrl = String(raw.click_url ?? raw.clickUrl ?? '');
@@ -111,6 +136,8 @@ export class CrossPromoteClient {
       creativeUrl,
       media,
       trailerUrl,
+      trailerPosterUrl,
+      trailerFirst,
       primary,
       category,
       clickUrl,
@@ -233,6 +260,7 @@ export class CrossPromoteClient {
 
   /** Leaves out this app itself, and apps that reached the show limit or were tapped. */
   private async visible(feed: { promotions: PromotionItem[]; rules?: ShowRules }, more: boolean): Promise<PromotionItem[]> {
+    for (const promo of feed.promotions) this.names.set(promo.targetAppId, promo.title);
     if (more) {
       // The user asked for this page: nothing is hidden, and each group gets a new order every time.
       const items = shuffled(this.filterSelfExclusion(feed.promotions));
@@ -244,7 +272,8 @@ export class CrossPromoteClient {
   }
 
   /**
-   * Fetches promotions with offline resilience & SWR (RN-02, RN-03).
+   * The promotions to show now. Saved ones come back at once, also with no internet, and are refreshed
+   * behind the scenes when older than `cacheTtlMs`.
    */
   async getPromotions(options?: GetPromotionsOptions): Promise<PromotionItem[]> {
     return this.load(false, options);
@@ -259,73 +288,102 @@ export class CrossPromoteClient {
   }
 
   private async load(more: boolean, options?: GetPromotionsOptions): Promise<PromotionItem[]> {
-    let cached: CachedFeedPayload | null = null;
-    try {
-      const raw = await this.storage.getItem(this.cacheKey(more));
-      cached = deserializeCache(raw);
-    } catch {
-      // Ignore cache read failures
+    const cached = await this.read(more);
+    if (cached && !options?.forceRefresh && cached.locale === (options?.locale ?? this.config.locale)) {
+      const items = await this.visible(cached, more);
+      if (!this.isFresh(cached)) void this.refresh(more, cached, options);
+      return items;
     }
 
-    if (cached && !options?.forceRefresh) {
-      const safeCached = await this.visible(cached, more);
-
-      // Trigger background revalidation (SWR)
-      this.revalidate(more, cached.etag, options).catch(() => {
-        // Silent error in background SWR
-      });
-
-      return safeCached;
-    }
-
-    // Network fetch
-    try {
-      const result = await this.fetchNetwork(
-        more,
-        options?.forceRefresh ? undefined : cached?.etag,
-        options
-      );
-
-      if (result.notModified && cached) {
-        return this.visible(cached, more);
-      }
-
-      if (result.promotions) {
-        const safeItems = this.filterSelfExclusion(result.promotions);
-        const newCache: CachedFeedPayload = {
-          promotions: safeItems,
-          rules: result.rules,
-          etag: result.etag,
-          cachedAt: Date.now(),
-        };
-        await this.storage.setItem(this.cacheKey(more), serializeCache(newCache));
-        return this.visible(newCache, more);
-      }
-    } catch {
-      // Fallback to cached promotions on network error
-      if (cached) {
-        return this.visible(cached, more);
-      }
-    }
-
-    return [];
+    // Nothing saved in this language yet. Without a connection, another language is better than nothing.
+    const feed = (await this.refresh(more, options?.forceRefresh ? null : cached, options)) ?? cached;
+    return feed ? this.visible(feed, more) : [];
   }
 
-  private async revalidate(more: boolean, cachedEtag?: string, options?: GetPromotionsOptions): Promise<void> {
+  private async read(more: boolean): Promise<CachedFeedPayload | null> {
     try {
-      const result = await this.fetchNetwork(more, cachedEtag, options);
-      if (result.promotions) {
-        const safeItems = this.filterSelfExclusion(result.promotions);
-        const newCache: CachedFeedPayload = {
-          promotions: safeItems,
+      return deserializeCache(await this.storage.getItem(this.cacheKey(more)));
+    } catch {
+      return null;
+    }
+  }
+
+  private isFresh(feed: CachedFeedPayload): boolean {
+    // abs: the phone's clock may have been moved back
+    return Math.abs(Date.now() - feed.cachedAt) < (this.config.cacheTtlMs ?? DAY);
+  }
+
+  /** Asks the server and saves the answer. null when that failed. Same requests at the same time are sent once. */
+  private refresh(
+    more: boolean,
+    cached: CachedFeedPayload | null,
+    options?: GetPromotionsOptions
+  ): Promise<CachedFeedPayload | null> {
+    const locale = options?.locale ?? this.config.locale;
+    const key = JSON.stringify([more, locale, options?.limit, options?.os, options?.categories]);
+    let running = this.refreshing.get(key);
+    if (!running) {
+      running = this.fetchFeed(more, cached, locale, options)
+        .catch(() => null)
+        .finally(() => this.refreshing.delete(key));
+      this.refreshing.set(key, running);
+    }
+    return running;
+  }
+
+  private async fetchFeed(
+    more: boolean,
+    cached: CachedFeedPayload | null,
+    locale: string | undefined,
+    options?: GetPromotionsOptions
+  ): Promise<CachedFeedPayload | null> {
+    const result = await this.fetchNetwork(more, cached?.locale === locale ? cached?.etag : undefined, options);
+    if (result.notModified && !cached) return null;
+    const feed: CachedFeedPayload = result.notModified
+      ? { ...cached!, cachedAt: Date.now() }
+      : {
+          promotions: this.filterSelfExclusion(result.promotions ?? []),
           rules: result.rules,
           etag: result.etag,
+          locale,
           cachedAt: Date.now(),
         };
-        await this.storage.setItem(this.cacheKey(more), serializeCache(newCache));
-      }
+    try {
+      await this.storage.setItem(this.cacheKey(more), serializeCache(feed));
     } catch {
-      // Silent error during background SWR
+      // Shown now, asked for again next time
+    }
+    return feed;
+  }
+
+  /**
+   * Call once per app open, without waiting for it. Gets everything ready for a phone with no internet:
+   * the cards, the "More from us" list, and their icons and first screenshots (with `prefetchImage`),
+   * never videos. Asks the server only when `cacheTtlMs` has passed (default: once a day).
+   */
+  async prefetch(options?: { locale?: string }): Promise<void> {
+    const feeds: CachedFeedPayload[] = [];
+    for (const more of [false, true]) {
+      const cached = await this.read(more);
+      const current = cached && this.isFresh(cached) && cached.locale === (options?.locale ?? this.config.locale);
+      const feed = current ? cached : ((await this.refresh(more, cached, options)) ?? cached);
+      if (feed) feeds.push(feed);
+    }
+    const { prefetchImage, savedScreenshots = 4 } = this.config;
+    if (!prefetchImage) return;
+    const perApp = feeds.flatMap((feed) => feed.promotions.map((promo) => imagesOf(promo, savedScreenshots)));
+    // One picture of every app before the second of any, so an interrupted download still helps all.
+    const urls = new Set<string>();
+    for (let i = 0; i <= savedScreenshots; i++) for (const list of perApp) if (list[i]) urls.add(list[i]);
+    let failures = 0;
+    for (const url of urls) {
+      try {
+        // The image library skips what it already has on disk
+        if ((await prefetchImage(url)) === false) failures++;
+      } catch {
+        failures++;
+      }
+      if (failures >= 3) return; // No connection: the rest is tried on the next open
     }
   }
 
@@ -402,6 +460,54 @@ export class CrossPromoteClient {
   }
 
   /**
+   * Our video started playing: in place of a rewarded ad by default, or as a card's App Preview (pass the card's
+   * `placement` and `element: 'preview'`). Goes to the app's analytics only.
+   */
+  recordVideoStart(options: VideoEventOptions): void {
+    void this.tell({ type: 'video_start', ...options, placement: options.placement ?? PLACEMENT_REWARDED });
+  }
+
+  /** Our video was closed or scrolled away before the end, after `seconds`. Goes to the app's analytics only. */
+  recordVideoClose(options: VideoEventOptions & { seconds: number }): void {
+    void this.tell({ type: 'video_close', ...options, placement: options.placement ?? PLACEMENT_REWARDED });
+  }
+
+  /** The user opened the "More from us" page, listing `apps` apps. Goes to the app's analytics only. */
+  recordMoreOpen(options: { apps: number }): void {
+    void this.tell({ type: 'more_open', placement: PLACEMENT_MORE, apps: options.apps });
+  }
+
+  /** Hands one event to `onEvent`. An error there is ignored. */
+  private async tell(e: {
+    type: CrossPromoteEventType;
+    targetAppId?: string;
+    placement?: string;
+    element?: string;
+    shows?: number;
+    seconds?: number;
+    apps?: number;
+  }): Promise<void> {
+    if (!this.config.onEvent) return;
+    const name = e.targetAppId && this.names.get(e.targetAppId);
+    const parameters: Record<string, string | number> = {};
+    const add = (key: string, value: string | number | undefined) => {
+      if (value !== undefined && value !== '') parameters[key] = value;
+    };
+    add('target_app_id', e.targetAppId);
+    add('target_app_name', name ? name.slice(0, 100) : undefined);
+    add('placement', e.placement);
+    add('element', e.element);
+    add('shows', e.shows);
+    add('seconds', e.seconds);
+    add('apps', e.apps);
+    try {
+      await this.config.onEvent({ type: e.type, name: `cross_promote_${e.type}`, parameters });
+    } catch {
+      // The app's own analytics must not stop anything
+    }
+  }
+
+  /**
    * Call when the app comes back to the front. Back within 5 seconds of a tap means the tap was
    * probably an accident, and is reported as such.
    */
@@ -421,6 +527,13 @@ export class CrossPromoteClient {
     const shows = await this.remember(params.targetAppId, eventType, params.placement).catch(() => {
       // A storage failure must not stop telemetry
       return undefined;
+    });
+    await this.tell({
+      type: eventType,
+      targetAppId: params.targetAppId,
+      placement: params.placement,
+      element: params.element,
+      shows,
     });
     const url = buildEventsUrl(this.config.baseUrl);
     const eventId = params.eventId ?? CrossPromoteClient.generateEventId();
@@ -457,6 +570,7 @@ export class CrossPromoteClient {
     }
   }
 
+  /** Clears the saved promotions. Images stay in the image cache; what this user already saw stays. */
   async clearCache(): Promise<void> {
     await this.storage.removeItem(this.cacheKey(false));
     await this.storage.removeItem(this.cacheKey(true));

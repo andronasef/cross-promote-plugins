@@ -1,14 +1,18 @@
 library cross_promote_flutter;
 
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+
 import 'package:http/http.dart' as http;
 
 import 'src/client/cross_promote_client.dart';
 import 'src/models/config.dart';
+import 'src/models/event.dart';
 import 'src/models/promotion_item.dart';
 import 'src/storage/storage_adapter.dart';
 
 export 'src/client/cross_promote_client.dart';
 export 'src/models/config.dart';
+export 'src/models/event.dart';
 export 'src/models/promotion_item.dart';
 export 'src/storage/storage_adapter.dart';
 export 'src/utils/url_helper.dart';
@@ -36,11 +40,15 @@ class CrossPromote {
   static void init({
     required String baseUrl,
     required String sourceAppId,
-    Duration cacheTtl = const Duration(hours: 1),
+    Duration cacheTtl = const Duration(days: 1),
     String? deviceOs,
     String? locale,
     List<String>? categories,
     Duration timeout = const Duration(seconds: 5),
+    bool saveImages = true,
+    BaseCacheManager? imageCache,
+    int savedScreenshots = 4,
+    CrossPromoteEventHandler? onEvent,
     CrossPromoteStorage? storage,
     http.Client? httpClient,
   }) {
@@ -52,6 +60,10 @@ class CrossPromote {
       locale: locale,
       categories: categories,
       timeout: timeout,
+      saveImages: saveImages,
+      imageCache: imageCache,
+      savedScreenshots: savedScreenshots,
+      onEvent: onEvent,
     );
 
     _instance?.dispose();
@@ -89,8 +101,13 @@ class CrossPromote {
     );
   }
 
+  /// Call once per app open: saves promotions and images for offline use. See [CrossPromoteClient.prefetch].
+  static Future<void> prefetch({String? locale}) =>
+      client.prefetch(locale: locale);
+
   /// Every app for a "More from us" page. See [CrossPromoteClient.getMoreApps].
-  static Future<List<PromotionItem>> getMoreApps({bool forceRefresh = false, String? locale, String? os}) =>
+  static Future<List<PromotionItem>> getMoreApps(
+          {bool forceRefresh = false, String? locale, String? os}) =>
       client.getMoreApps(forceRefresh: forceRefresh, locale: locale, os: os);
 
   /// The promotion is on screen. See [CrossPromoteClient.recordImpression].
@@ -128,22 +145,58 @@ class CrossPromote {
       );
 
   /// The user closed the promotion with the ×.
-  static void recordDismiss({required String campaignId, required String targetAppId, String? placement}) =>
-      client.recordDismiss(campaignId: campaignId, targetAppId: targetAppId, placement: placement);
+  static void recordDismiss(
+          {required String campaignId,
+          required String targetAppId,
+          String? placement}) =>
+      client.recordDismiss(
+          campaignId: campaignId,
+          targetAppId: targetAppId,
+          placement: placement);
 
   /// The user watched the trailer to the end.
-  static void recordVideoComplete({required String campaignId, required String targetAppId, String? placement}) =>
-      client.recordVideoComplete(campaignId: campaignId, targetAppId: targetAppId, placement: placement);
+  static void recordVideoComplete(
+          {required String campaignId,
+          required String targetAppId,
+          String? placement}) =>
+      client.recordVideoComplete(
+          campaignId: campaignId,
+          targetAppId: targetAppId,
+          placement: placement);
+
+  /// Our video started. See [CrossPromoteClient.recordVideoStart].
+  static void recordVideoStart(
+          {required String targetAppId, String? placement, String? element}) =>
+      client.recordVideoStart(
+          targetAppId: targetAppId, placement: placement, element: element);
+
+  /// Our video was closed early. See [CrossPromoteClient.recordVideoClose].
+  static void recordVideoClose(
+          {required String targetAppId,
+          required int seconds,
+          String? placement,
+          String? element}) =>
+      client.recordVideoClose(
+          targetAppId: targetAppId,
+          seconds: seconds,
+          placement: placement,
+          element: element);
+
+  /// The "More from us" page opened. See [CrossPromoteClient.recordMoreOpen].
+  static void recordMoreOpen({required int apps}) =>
+      client.recordMoreOpen(apps: apps);
 
   /// Call when the app comes back to the front. See [CrossPromoteClient.appResumed].
   static void appResumed() => client.appResumed();
 
   /// Call once when the app opens. See [CrossPromoteClient.startSession].
-  static Future<String?> startSession(List<String> cardPlacements, {int? every}) =>
+  static Future<String?> startSession(List<String> cardPlacements,
+          {int? every}) =>
       client.startSession(cardPlacements, every: every);
 
   /// The promotion to show in place of the next rewarded ad. See [CrossPromoteClient.nextRewardedPromotion].
-  static Future<PromotionItem?> nextRewardedPromotion({int? every}) => client.nextRewardedPromotion(every: every);
+  static Future<PromotionItem?> nextRewardedPromotion({int? every}) =>
+      client.nextRewardedPromotion(every: every);
 
   /// Call after a rewarded ad that was not ours.
   static Future<void> recordOtherRewardedAd() => client.recordOtherRewardedAd();

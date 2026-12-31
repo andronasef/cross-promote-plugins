@@ -9,10 +9,11 @@ One script, no UI: the game draws the card.
 ```gdscript
 CrossPromote.base_url = "https://promo.example.com"
 CrossPromote.source_app_id = "<app id>"
-await CrossPromote.refresh()                 # once per launch; until then promotions holds the last run's
+CrossPromote.event.connect(func(name, parameters): MyAnalytics.log_event(name, parameters))  # your analytics
+CrossPromote.refresh()                       # once per launch: asks the server at most once a day, saves the images
 if not CrossPromote.promotions.is_empty():
 	var promo: Dictionary = CrossPromote.promotions[0]
-	# draw promo["title"], promo["tagline"], promo["icon_url"], promo["media"]
+	# draw promo["title"], promo["tagline"], CrossPromote.image(promo["icon_url"]) (null: not saved yet), promo["media"]
 	CrossPromote.shown(promo, "menu")        # when the card is really on screen; "menu" is where it is
 	# on tap: CrossPromote.open(promo, "menu", "button")
 	# on ×: CrossPromote.dismissed(promo, "menu")
@@ -22,3 +23,6 @@ if not CrossPromote.promotions.is_empty():
 - `more_apps()`: the list for a "More from us" page, in a new order every time. Pass `CrossPromote.PLACEMENT_MORE` to `shown` and `open`.
 - `next_rewarded_promotion()`: our own video in place of every third rewarded ad. Call `other_rewarded_ad_shown()` after the others.
   Godot plays only Ogg Theora by itself, so an mp4 trailer needs a video plugin.
+- App Preview: when `promo["trailer_first"]` is true, the trailer is the first picture of the card. Without a video
+  plugin, show `CrossPromote.image(promo["trailer_poster_url"])` (saved for offline) with a play button that opens
+  `promo["trailer_url"]`. Report it with `video_started(promo, "menu", "preview")` and `video_closed(promo, seconds, "menu", "preview")`.

@@ -9,7 +9,8 @@ Grow your portfolio app installs organically at **zero ad network fees** using i
 ## Features
 
 - **Pure Headless:** Zero opinionated UI widgets bundled. Full freedom to design native Flutter widgets matching your app's exact design language.
-- **Fast Cold-Start & SWR:** Returns locally cached promotions in `<1ms`, then revalidates in the background with `If-None-Match` HTTP 304 caching.
+- **Works offline:** `prefetch` saves the promotions and each app's icon and first screenshots (in the `CachedNetworkImage` cache). It asks the server at most once a day.
+- **Your analytics:** every event also goes to `onEvent`, ready for Firebase and the others. The list is in the [main README](../README.md#events).
 - **Client-Side Self-Exclusion:** Defense-in-depth guarantee ensuring your host app never promotes itself (`target_app_id !== sourceAppId`).
 - **Fire-and-Forget Telemetry:** Asynchronous impression & click logging with deduplicated client event IDs that never block navigation or UI threads.
 - **Pinned API v1 Target:** Cleanly normalizes base URLs and connects to `/api/v1/feed` and `/api/v1/events`.
@@ -26,7 +27,7 @@ dependencies:
     git:
       url: https://github.com/andronasef/cross-promote-plugins.git
       path: flutter
-      ref: v1.2.0
+      ref: v1.3.0
 ```
 
 ---
@@ -46,11 +47,12 @@ void main() async {
   CrossPromote.init(
     baseUrl: 'https://promo.myportfolio.com', // or with /api/v1
     sourceAppId: 'app_my_flutter_game',       // registered ID of this app
-    cacheTtl: const Duration(hours: 1),       // optional local cache duration
+    storage: PrefsStorage(),                  // your CrossPromoteStorage; the default forgets everything on restart
+    onEvent: (e) => FirebaseAnalytics.instance.logEvent(name: e.name, parameters: e.parameters),
     deviceOs: 'ios',                          // optional 'ios' | 'android'
     locale: 'en-US',                          // optional BCP-47 locale tag
-    storage: PrefsStorage(),                  // your CrossPromoteStorage; the default forgets everything on restart
   );
+  unawaited(CrossPromote.prefetch()); // once per open: promotions and images for offline use
 
   runApp(const MyApp());
 }
@@ -61,8 +63,11 @@ void main() async {
 ### 2. Fetch Promotions
 
 ```dart
-// Returns cached items immediately (<1ms) and triggers background SWR
+// The saved ones at once, also offline. Asked for again when a day has passed.
 final List<PromotionItem> promotions = await CrossPromote.getPromotions();
+
+// Draw pictures from the cache prefetch filled, so they show offline
+CachedNetworkImage(imageUrl: promotions.first.iconUrl!);
 
 // Or force a fresh network sync
 final List<PromotionItem> fresh = await CrossPromote.getPromotions(forceRefresh: true);
@@ -112,6 +117,11 @@ await CrossPromote.recordOtherRewardedAd();
 
 // "More from us" page: no limits, new order every time
 final apps = await CrossPromote.getMoreApps(); // use placement: CrossPromoteClient.placementMore
+
+// App Preview: promo.trailerFirst = draw promo.trailerUrl as the card's first picture (video_player).
+// On a card it plays by itself, muted; on the "More from us" page show promo.trailerPosterUrl (or the first
+// screenshot) and load the video only on a tap. Report it like this:
+CrossPromote.recordVideoStart(targetAppId: promo.targetAppId, placement: 'folders', element: 'preview');
 ```
 
 ---

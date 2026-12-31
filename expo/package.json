@@ -1,7 +1,7 @@
 {
   "name": "cross-promote-rn",
-  "version": "1.2.0",
-  "description": "Pure headless, low-latency cross-promotion SDK for React Native & Expo with offline SWR caching and telemetry tracking.",
+  "version": "1.3.0",
+  "description": "Headless cross-promotion SDK for React Native and Expo. Keeps promotions and their images for offline use and sends events to your own analytics too.",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",

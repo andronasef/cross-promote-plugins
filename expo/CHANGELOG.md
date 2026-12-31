@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0
+
+- Asks the server at most once a day (`cacheTtl` default is now a day, was an hour). Every other open uses what was saved, also offline. A new language is asked for at once.
+- `prefetch()`: call once per open. Saves the cards, the "More from us" list, and each app's icon and first 4 screenshots, never videos.
+- `onEvent`: every event also goes to the app's own analytics, with a ready name and parameters. New events for it only: `video_start`, `video_close`, `more_open` (`recordVideoStart`, `recordVideoClose`, `recordMoreOpen`). The list is in the main README.
+- Same requests at the same time are sent once.
+- App Preview: `trailerFirst` says the trailer should be the first picture of the card, and `trailerPosterUrl` is its cover. The cover is saved with the other images when the trailer comes first. Needs server 0.7.0 (API v1.6); older servers send neither, so nothing changes.
+- `recordVideoStart` and `recordVideoClose` take an optional `placement` and `element`: pass the card's placement and `preview` for an App Preview.
+
 ## 1.2.0
 
 Needs a Cross Promote server 0.6.0 or newer for the new data. Older servers keep working without it.

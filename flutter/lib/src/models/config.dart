@@ -1,3 +1,7 @@
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+
+import 'event.dart';
+
 class CrossPromoteConfig {
   /// Base API URL for the Cross-Promote server (e.g. `https://promo.myportfolio.com`).
   final String baseUrl;
@@ -5,7 +9,7 @@ class CrossPromoteConfig {
   /// The unique registered identifier of the hosting app, used for self-exclusion.
   final String sourceAppId;
 
-  /// Time-to-live duration for local promotion caching (default: 1 hour).
+  /// How long saved promotions are used before asking the server again (default: a day).
   final Duration cacheTtl;
 
   /// Target mobile operating system (`ios`, `android`, or `desktop`).
@@ -20,14 +24,30 @@ class CrossPromoteConfig {
   /// HTTP request timeout (default: 5 seconds).
   final Duration timeout;
 
+  /// Save icons and screenshots in [prefetch] (default: true).
+  final bool saveImages;
+
+  /// Where images are saved. null = the cache `CachedNetworkImage` reads.
+  final BaseCacheManager? imageCache;
+
+  /// How many screenshots of each app to save (default: 4, what fits on a card).
+  final int savedScreenshots;
+
+  /// Gets every event too, for the analytics the app already has.
+  final CrossPromoteEventHandler? onEvent;
+
   const CrossPromoteConfig({
     required this.baseUrl,
     required this.sourceAppId,
-    this.cacheTtl = const Duration(hours: 1),
+    this.cacheTtl = const Duration(days: 1),
     this.deviceOs,
     this.locale,
     this.categories,
     this.timeout = const Duration(seconds: 5),
+    this.saveImages = true,
+    this.imageCache,
+    this.savedScreenshots = 4,
+    this.onEvent,
   });
 
   CrossPromoteConfig copyWith({
@@ -38,6 +58,10 @@ class CrossPromoteConfig {
     String? locale,
     List<String>? categories,
     Duration? timeout,
+    bool? saveImages,
+    BaseCacheManager? imageCache,
+    int? savedScreenshots,
+    CrossPromoteEventHandler? onEvent,
   }) {
     return CrossPromoteConfig(
       baseUrl: baseUrl ?? this.baseUrl,
@@ -47,6 +71,10 @@ class CrossPromoteConfig {
       locale: locale ?? this.locale,
       categories: categories ?? this.categories,
       timeout: timeout ?? this.timeout,
+      saveImages: saveImages ?? this.saveImages,
+      imageCache: imageCache ?? this.imageCache,
+      savedScreenshots: savedScreenshots ?? this.savedScreenshots,
+      onEvent: onEvent ?? this.onEvent,
     );
   }
 }

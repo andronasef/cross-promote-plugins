@@ -23,6 +23,8 @@ export class MemoryStorage implements CrossPromoteStorage {
 export interface CachedFeedPayload {
   cachedAt: number;
   etag?: string;
+  /** The language it was asked for in. */
+  locale?: string;
   promotions: PromotionItem[];
   rules?: ShowRules;
 }

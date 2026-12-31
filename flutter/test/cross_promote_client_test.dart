@@ -1,9 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 import 'package:cross_promote_flutter/cross_promote_flutter.dart';
+import 'package:cross_promote_flutter/src/storage/image_store.dart';
 
 void main() {
   group('CrossPromoteClient & CrossPromote Facade', () {
@@ -95,7 +99,7 @@ void main() {
           ),
         ],
         etag: 'etag_cached_1',
-        cachedAt: DateTime.now(),
+        cachedAt: DateTime.now().subtract(const Duration(days: 2)),
       );
       await storage.write(
         'cross_promote_feed_v1_app_host',
@@ -420,5 +424,177 @@ void main() {
         expect(await ids(client), ['a', 'b']);
       });
     });
+
+    group('offline', () {
+      final asked = <String>[];
+      var online = true;
+      var icon = 'icon';
+      late _FakeImageCache images;
+      setUp(() {
+        asked.clear();
+        online = true;
+        icon = 'icon';
+        images = _FakeImageCache(() => online);
+      });
+
+      CrossPromoteClient newClient({String locale = 'en', Duration ttl = const Duration(days: 1)}) =>
+          CrossPromoteClient(
+            config: CrossPromoteConfig(
+                baseUrl: 'https://promo.test',
+                sourceAppId: 'host',
+                locale: locale,
+                cacheTtl: ttl,
+                savedScreenshots: 2,
+                imageCache: images),
+            storage: storage,
+            httpClient: MockClient((r) async {
+              if (!online) throw const SocketException('offline');
+              asked.add(r.url.queryParameters['view'] ?? 'cards');
+              return http.Response(
+                  jsonEncode({
+                    'promotions': [
+                      {
+                        'id': 'a', 'target_app_id': 'a', 'title': r.url.queryParameters['locale'], 'click_url': '',
+                        'icon_url': icon, 'trailer_url': 'trailer',
+                        'media': [
+                          for (final m in ['banner', 'screenshot', 'video', 'screenshot'])
+                            {'type': m, 'url': m, 'thumbnail_url': m == 'video' ? 'thumb' : null},
+                        ],
+                      },
+                    ],
+                  }),
+                  200);
+            }),
+          );
+
+      test('prefetch saves both lists and the first images once, never videos; asks again after a day', () async {
+        await newClient().prefetch();
+        expect(asked, ['cards', 'more']);
+        expect(images.downloaded, ['icon', 'screenshot', 'thumb']);
+
+        await newClient().prefetch();
+        expect(asked, hasLength(2));
+        expect(images.downloaded, hasLength(3));
+
+        await newClient(ttl: Duration.zero).prefetch();
+        expect(asked, hasLength(4));
+        expect(images.downloaded, hasLength(3));
+
+        online = false;
+        final offline = newClient(ttl: Duration.zero);
+        expect(await offline.getPromotions(), hasLength(1));
+        expect(await offline.getMoreApps(), hasLength(1));
+        await offline.prefetch();
+      });
+
+      test('with no connection it stops after 3 images and tries the rest next time', () async {
+        await newClient().prefetch();
+        icon = 'new-icon';
+        images.saved.clear();
+        images.downloaded.clear();
+        online = false;
+        await newClient(ttl: Duration.zero).prefetch();
+        expect(images.tries, 3 + 3);
+        online = true;
+        await newClient(ttl: Duration.zero).prefetch();
+        expect(images.downloaded, ['new-icon', 'screenshot', 'thumb']);
+      });
+
+      test('a new language is asked for at once; without a connection the old one stays', () async {
+        expect((await newClient().getPromotions()).single.title, 'en');
+        expect((await newClient(locale: 'ar').getPromotions()).single.title, 'ar');
+        online = false;
+        expect((await newClient(locale: 'fr').getPromotions()).single.title, 'ar');
+      });
+
+      test('the same request at the same time is sent once', () async {
+        final client = newClient();
+        await Future.wait([client.getPromotions(), client.getPromotions()]);
+        expect(asked, hasLength(1));
+      });
+    });
+
+    test('the trailer cover is saved only when the trailer comes first', () {
+      PromotionItem promo(bool first) => PromotionItem.fromJson({
+            'id': 'a', 'target_app_id': 'a', 'title': 'a', 'click_url': '', 'icon_url': 'icon',
+            'trailer_url': 'trailer.mp4', 'trailer_poster_url': 'cover', 'trailer_first': first,
+            'media': [{'type': 'screenshot', 'url': 'shot'}],
+          });
+      expect(imagesOf(promo(true), 4), ['icon', 'cover', 'shot']);
+      expect(imagesOf(promo(false), 4), ['icon', 'shot']);
+      expect(promo(true).toJson(), containsPair('trailer_poster_url', 'cover'));
+    });
+
+    test('every event also goes to the app, and an error there changes nothing', () async {
+      final events = <CrossPromoteEvent>[];
+      final posted = <String>[];
+      final client = CrossPromoteClient(
+        config: CrossPromoteConfig(
+            baseUrl: 'https://promo.test',
+            sourceAppId: 'host',
+            onEvent: (e) {
+              events.add(e);
+              throw StateError('app analytics broke');
+            }),
+        storage: storage,
+        httpClient: MockClient((r) async {
+          if (r.method == 'POST') posted.add(r.body);
+          return http.Response(
+              jsonEncode({
+                'promotions': [
+                  {'id': 'a', 'campaign_id': 'c', 'target_app_id': 'a', 'title': 'App A', 'click_url': ''}
+                ]
+              }),
+              200);
+        }),
+      );
+      await client.getPromotions();
+      client.recordClick(campaignId: 'c', targetAppId: 'a', placement: 'folders', element: 'button');
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      client.recordVideoStart(targetAppId: 'a');
+      client.recordVideoClose(targetAppId: 'a', seconds: 4);
+      client.recordMoreOpen(apps: 6);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      expect(events.map((e) => e.name),
+          ['cross_promote_click', 'cross_promote_video_start', 'cross_promote_video_close', 'cross_promote_more_open']);
+      expect(events.first.parameters, {
+        'target_app_id': 'a', 'target_app_name': 'App A',
+        'placement': 'folders', 'element': 'button', 'shows': 0,
+      });
+      expect(events[2].parameters, {'target_app_id': 'a', 'target_app_name': 'App A', 'placement': 'rewarded', 'seconds': 4});
+      expect(events[3].parameters, {'placement': 'more', 'apps': 6});
+      // Only the click goes to our server; the other three are for the app's analytics.
+      expect(posted, hasLength(1));
+    });
   });
+}
+
+/// Remembers what was saved, and fails while offline.
+class _FakeImageCache implements BaseCacheManager {
+  _FakeImageCache(this._online);
+  final bool Function() _online;
+  final saved = <String>{};
+  final downloaded = <String>[];
+  var tries = 0;
+
+  @override
+  Future<FileInfo?> getFileFromCache(String key, {bool ignoreMemCache = false}) async =>
+      saved.contains(key) ? _FakeFileInfo() : null;
+
+  @override
+  Future<FileInfo> downloadFile(String url, {String? key, Map<String, String>? authHeaders, bool force = false}) async {
+    tries++;
+    if (!_online()) throw const SocketException('offline');
+    saved.add(url);
+    downloaded.add(url);
+    return _FakeFileInfo();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeFileInfo implements FileInfo {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

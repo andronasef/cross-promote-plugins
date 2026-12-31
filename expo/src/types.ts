@@ -25,6 +25,13 @@ export interface PromotionItem {
   media: PromotionMedia[];
   /** Video ad as a direct file, in the user's language or the closest one that has it. */
   trailerUrl?: string | null;
+  /** Still image shown in place of the trailer until it plays. Saved for offline use when `trailerFirst`. */
+  trailerPosterUrl?: string | null;
+  /**
+   * Show the trailer as the first picture of the card, like a store's App Preview: playing by itself (muted)
+   * on a card, waiting for a tap on the "More from us" page. Always false without a trailer.
+   */
+  trailerFirst?: boolean;
   /** `false` only in the "More from us" list, for apps shown because it lists all apps. */
   primary?: boolean;
   category?: string | null;
@@ -53,7 +60,7 @@ export interface CrossPromoteConfig {
   sourceAppId: string;
 
   /**
-   * Local cache duration in milliseconds (default: 3,600,000 ms / 1 hour).
+   * How long saved promotions are used before asking the server again, in ms (default: a day).
    */
   cacheTtlMs?: number;
 
@@ -76,6 +83,31 @@ export interface CrossPromoteConfig {
    * HTTP request timeout in milliseconds (default: 5,000 ms).
    */
   timeoutMs?: number;
+
+  /**
+   * Saves one image in the disk cache of the app's image library, used by `prefetch`. With expo-image:
+   * `(url) => Image.prefetch(url, 'disk')`, then draw with expo-image's `<Image>`. Without it images are not saved.
+   */
+  prefetchImage?: (url: string) => Promise<unknown> | unknown;
+
+  /** How many screenshots of each app to save (default: 4, what fits on a card). */
+  savedScreenshots?: number;
+
+  /** Gets every event, for the analytics the app already has. The list is in the README of the plugins repo. */
+  onEvent?: (event: CrossPromoteEvent) => Promise<unknown> | unknown;
+}
+
+export type CrossPromoteEventType = EventType | 'video_start' | 'video_close' | 'more_open';
+
+export interface CrossPromoteEvent {
+  type: CrossPromoteEventType;
+  /** Event name, e.g. `cross_promote_click`. Fits Firebase, Amplitude, Mixpanel and the others. */
+  name: string;
+  /**
+   * Only text and whole numbers, texts at most 100 characters, nothing empty: `target_app_id`, `target_app_name`,
+   * `placement`, `element`, `shows`, `seconds`, `apps`.
+   */
+  parameters: Record<string, string | number>;
 }
 
 export interface GetPromotionsOptions {
@@ -112,7 +144,15 @@ export interface RecordTelemetryOptions {
   deviceOs?: 'ios' | 'android' | 'desktop';
   /** Where in the app, e.g. `discover`. Use `more` for the "More from us" page and `rewarded` for our rewarded video. */
   placement?: string;
-  /** What was tapped: `button`, `icon`, `screenshot`, `card`. */
+  /** What was tapped: `button`, `icon`, `screenshot`, `preview`, `card`. */
+  element?: string;
+}
+
+/** Where our video played: the rewarded ad by default, or a card's App Preview (`element: 'preview'`). */
+export interface VideoEventOptions {
+  targetAppId: string;
+  /** The card's placement for an App Preview. Default `rewarded`. */
+  placement?: string;
   element?: string;
 }
 

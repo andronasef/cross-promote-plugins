@@ -73,6 +73,14 @@ class PromotionItem {
   /// Video ad as a direct file, in the user's language or the closest one that has it.
   final String? trailerUrl;
 
+  /// Still image shown in place of [trailerUrl] until it plays. Saved for offline use when [trailerFirst].
+  final String? trailerPosterUrl;
+
+  /// Show [trailerUrl] as the first picture of the card, like a store's App Preview:
+  /// playing by itself (muted) on a card, waiting for a tap on the "More from us" page.
+  /// Always false without a trailer.
+  final bool trailerFirst;
+
   /// `false` only in the "More from us" list, for apps shown because it lists all apps.
   final bool primary;
   final String? category;
@@ -90,6 +98,8 @@ class PromotionItem {
     this.creativeUrl,
     this.media = const [],
     this.trailerUrl,
+    this.trailerPosterUrl,
+    this.trailerFirst = false,
     this.primary = true,
     this.category,
     required this.clickUrl,
@@ -117,6 +127,9 @@ class PromotionItem {
           if (m is Map<String, dynamic>) PromotionMedia.fromJson(m),
       ],
       trailerUrl: (json['trailer_url'] ?? json['trailerUrl']) as String?,
+      trailerPosterUrl:
+          (json['trailer_poster_url'] ?? json['trailerPosterUrl']) as String?,
+      trailerFirst: (json['trailer_first'] ?? json['trailerFirst']) == true,
       primary: json['primary'] != false,
       category: json['category'] as String?,
       clickUrl: (json['click_url'] ?? json['clickUrl'] ?? '') as String,
@@ -136,6 +149,8 @@ class PromotionItem {
       if (creativeUrl != null) 'creative_url': creativeUrl,
       if (media.isNotEmpty) 'media': [for (final m in media) m.toJson()],
       if (trailerUrl != null) 'trailer_url': trailerUrl,
+      if (trailerPosterUrl != null) 'trailer_poster_url': trailerPosterUrl,
+      if (trailerFirst) 'trailer_first': true,
       if (!primary) 'primary': false,
       if (category != null) 'category': category,
       'click_url': clickUrl,

@@ -1,10 +1,12 @@
 extends Node
 ## Cross-promotion client for Godot 4. Add as an autoload named CrossPromote, then set base_url and source_app_id.
 ## It has no UI: the game draws the card. Android export needs permissions/internet=true.
+## Godot has no common image cache plugin, so promotions and their images are saved with Godot's own files in user://.
 
 const CACHE_PATH := "user://cross_promote.json"
 const SEEN_PATH := "user://cross_promote_seen.json"
 const PACE_PATH := "user://cross_promote_pace.json"
+const IMAGES_DIR := "user://cross_promote_images"
 ## Placement name of the "More from us" page. Showings there do not count toward the limits.
 const PLACEMENT_MORE := "more"
 ## Placement name of our video in place of a rewarded ad.
@@ -19,6 +21,12 @@ const PLACEMENT_REWARDED := "rewarded"
 ## Leave empty: what this game shows is picked in the dashboard, and can change without an update.
 @export var categories: PackedStringArray = []
 
+## How long saved promotions are used before asking the server again (default: a day).
+@export var cache_seconds := 86400
+
+## How many screenshots of each app refresh() saves, besides its icon. 0 = save no images.
+@export var saved_screenshots := 4
+
 ## Promotions that may be shown now, in display order. Filled from the last run's cache, then from the network.
 ## Apps that reached the show limit set in the dashboard, or that the player tapped, are left out.
 var promotions: Array:
@@ -28,6 +36,8 @@ var promotions: Array:
 var _feed: Array = []
 var _more: Array = []
 var _rules := {}
+var _cached_at := 0.0
+var _cached_locale := ""
 ## What the player already saw: target app id -> { "at": times shown (unix seconds), "clicked": bool }
 var _seen := {}
 
@@ -38,6 +48,10 @@ var _last_click := {}
 
 signal updated
 
+## Every event, for the analytics the game already has. name is e.g. "cross_promote_click"; parameters holds only
+## text and whole numbers. The list is in the README of the plugins repo.
+signal event(name: String, parameters: Dictionary)
+
 
 func _ready() -> void:
 	var cached := _load(CACHE_PATH)
@@ -47,6 +61,8 @@ func _ready() -> void:
 		_rules = cached["rules"]
 	if cached.get("more") is Array:
 		_more = cached["more"]
+	_cached_at = float(cached.get("cached_at", 0))
+	_cached_locale = str(cached.get("locale", ""))
 	_seen = _load(SEEN_PATH)
 	_pace = _load(PACE_PATH)
 
@@ -61,24 +77,111 @@ func _notification(what: int) -> void:
 		_track(click["promo"], "quick_return", click["placement"], click["element"])
 
 
-## Call once per launch. Never blocks and never fails loudly: with no network the cache stays.
-func refresh() -> void:
-	var body := await _fetch("")
-	if body.is_empty():
+## Call once per launch, without waiting for it. Gets everything ready for a phone with no internet: the cards,
+## the "More from us" list, and their icons and first screenshots, never videos. Asks the server only when
+## cache_seconds have passed or the language changed. Never fails loudly: with no network the saved ones stay.
+func refresh(force := false) -> void:
+	var age := absf(Time.get_unix_time_from_system() - _cached_at) # abs: the clock may have been moved back
+	if force or age >= cache_seconds or _cached_locale != _locale():
+		var body := await _fetch("")
+		if not body.is_empty():
+			_feed = body["promotions"]
+			_rules = body["rules"] if body.get("rules") is Dictionary else {}
+			var more := await _fetch("&view=more")
+			if not more.is_empty():
+				_more = more["promotions"]
+			_cached_at = Time.get_unix_time_from_system()
+			_cached_locale = _locale()
+			_save_cache()
+			updated.emit()
+	await _save_images()
+
+
+## The saved icon or screenshot at url, or null: then load it from the network.
+func image(url: String) -> Texture2D:
+	var path := _image_path(url)
+	if not FileAccess.file_exists(path):
+		return null
+	var bytes := FileAccess.get_file_as_bytes(path)
+	var img := Image.new()
+	for loader: Callable in [img.load_png_from_buffer, img.load_jpg_from_buffer, img.load_webp_from_buffer]:
+		if loader.call(bytes) == OK:
+			return ImageTexture.create_from_image(img)
+	return null
+
+
+## Downloads the images that are missing, one picture of every app before the second of any,
+## then deletes the ones no longer used. Stops after 3 failures: the rest comes on the next launch.
+func _save_images() -> void:
+	if saved_screenshots <= 0:
 		return
-	_feed = body["promotions"]
-	_rules = body["rules"] if body.get("rules") is Dictionary else {}
-	_save_cache()
-	updated.emit()
+	DirAccess.make_dir_recursive_absolute(IMAGES_DIR)
+	var per_app := (_feed + _more).map(_images_of)
+	var keep := {}
+	var failures := 0
+	for i in saved_screenshots + 2: # icon, trailer cover, screenshots
+		for urls: Array in per_app:
+			if i >= urls.size() or keep.has(_image_path(urls[i])):
+				continue
+			var path := _image_path(urls[i])
+			keep[path] = true
+			if FileAccess.file_exists(path) or failures >= 3:
+				continue
+			var http := _request()
+			http.timeout = 30.0
+			http.download_file = path + ".part" # renamed when complete, so a killed game leaves no half image
+			var result: Array = [HTTPRequest.RESULT_CANT_CONNECT, 0]
+			if http.request(urls[i]) == OK:
+				result = await http.request_completed
+			http.queue_free()
+			if result[0] == HTTPRequest.RESULT_SUCCESS and result[1] == 200:
+				DirAccess.rename_absolute(path + ".part", path)
+			else:
+				DirAccess.remove_absolute(path + ".part")
+				failures += 1
+	if failures >= 3:
+		return # keep everything until a full run
+	for file in DirAccess.get_files_at(IMAGES_DIR):
+		if not keep.has(IMAGES_DIR.path_join(file)):
+			DirAccess.remove_absolute(IMAGES_DIR.path_join(file))
+
+
+## The icon, the trailer's cover when the trailer comes first, then the first screenshots (a video's still image
+## instead of the video). Banners only when there is nothing else.
+func _images_of(promo: Dictionary) -> Array:
+	var shots := []
+	var banners := []
+	for m: Dictionary in promo.get("media", []):
+		var url = m.get("thumbnail_url") if m.get("type") == "video" else m.get("url")
+		if url is String and url != "":
+			(banners if m.get("type") == "banner" else shots).append(url)
+	if shots.is_empty():
+		shots = banners
+	if shots.is_empty() and promo.get("creative_url") is String:
+		shots = [promo["creative_url"]]
+	var urls := [promo["icon_url"]] if promo.get("icon_url") is String else []
+	if promo.get("trailer_first") == true and promo.get("trailer_poster_url") is String:
+		urls.append(promo["trailer_poster_url"])
+	return urls + shots.slice(0, saved_screenshots)
+
+
+func _image_path(url: String) -> String:
+	return IMAGES_DIR.path_join(url.md5_text())
+
+
+func _locale() -> String:
+	return OS.get_locale().replace("_", "-")
 
 
 ## Every app for a "More from us" page, in a new order each time, the closest ones first.
-## The show limits do not apply. Which apps it lists is set in the dashboard.
+## The show limits do not apply. Which apps it lists is set in the dashboard. Comes from what refresh() saved;
+## asks the server only when nothing is saved.
 func more_apps() -> Array:
-	var body := await _fetch("&view=more")
-	if not body.is_empty():
-		_more = body["promotions"]
-		_save_cache()
+	if _more.is_empty():
+		var body := await _fetch("&view=more")
+		if not body.is_empty():
+			_more = body["promotions"]
+			_save_cache()
 	var apps := _more.duplicate()
 	apps.shuffle()
 	return apps.filter(func(p: Dictionary) -> bool: return p.get("primary") != false) \
@@ -87,7 +190,7 @@ func more_apps() -> Array:
 
 func _fetch(extra: String) -> Dictionary:
 	var query := "source_app_id=%s&os=%s&locale=%s" % [
-		source_app_id.uri_encode(), _os(), OS.get_locale().replace("_", "-").uri_encode()]
+		source_app_id.uri_encode(), _os(), _locale().uri_encode()]
 	if not categories.is_empty():
 		query += "&categories=" + ",".join(categories).uri_encode()
 	var http := _request()
@@ -106,7 +209,7 @@ func _fetch(extra: String) -> Dictionary:
 
 
 func _save_cache() -> void:
-	_save(CACHE_PATH, {"promotions": _feed, "rules": _rules, "more": _more})
+	_save(CACHE_PATH, {"promotions": _feed, "rules": _rules, "more": _more, "cached_at": _cached_at, "locale": _cached_locale})
 
 
 ## Call once when the game opens. Returns the one placement, picked at random from card_placements,
@@ -170,7 +273,7 @@ func shown(promo: Dictionary, placement := "") -> void:
 
 
 ## Call when the player taps the card: counts the click and opens the store.
-## element is what they tapped: button, icon, screenshot, card.
+## element is what they tapped: button, icon, screenshot, preview, card.
 func open(promo: Dictionary, placement := "", element := "") -> void:
 	_seen_app(promo)["clicked"] = true
 	_save(SEEN_PATH, _seen)
@@ -186,8 +289,38 @@ func dismissed(promo: Dictionary, placement := "") -> void:
 
 
 ## Call when the player watched the trailer to the end.
-func video_completed(promo: Dictionary, placement := "") -> void:
+func video_completed(promo: Dictionary, placement := PLACEMENT_REWARDED) -> void:
 	_track(promo, "video_complete", placement)
+
+
+## Call when our video starts playing: in place of a rewarded ad by default, or as a card's App Preview
+## (pass the card's placement and element "preview"). Goes to the game's analytics only.
+func video_started(promo: Dictionary, placement := PLACEMENT_REWARDED, element := "") -> void:
+	_tell("video_start", promo, placement, element)
+
+
+## Call when our video was closed or scrolled away before the end, after seconds. Goes to the game's analytics only.
+func video_closed(promo: Dictionary, seconds: int, placement := PLACEMENT_REWARDED, element := "") -> void:
+	_tell("video_close", promo, placement, element, {"seconds": seconds})
+
+
+## Call when the "More from us" page opens, listing apps apps. Goes to the game's analytics only.
+func more_opened(apps: int) -> void:
+	_tell("more_open", {}, PLACEMENT_MORE, "", {"apps": apps})
+
+
+func _tell(type: String, promo: Dictionary, placement := "", element := "", extra := {}) -> void:
+	var parameters := {}
+	if promo.has("target_app_id"):
+		parameters["target_app_id"] = promo["target_app_id"]
+		if promo.get("title") is String and promo["title"] != "":
+			parameters["target_app_name"] = promo["title"].left(100)
+	if placement != "":
+		parameters["placement"] = placement
+	if element != "":
+		parameters["element"] = element
+	parameters.merge(extra)
+	event.emit("cross_promote_" + type, parameters)
 
 
 ## Showings are kept as times, so a limit changed later applies to past showings.
@@ -221,7 +354,7 @@ func _save(path: String, data: Dictionary) -> void:
 
 
 func _track(promo: Dictionary, type: String, placement := "", element := "") -> void:
-	var event := {
+	var payload := {
 		"event_id": "cp_%d_%06d" % [Time.get_unix_time_from_system() * 1000, randi() % 1000000],
 		"campaign_id": promo["campaign_id"],
 		"source_app_id": source_app_id,
@@ -231,13 +364,14 @@ func _track(promo: Dictionary, type: String, placement := "", element := "") -> 
 		"shows": _seen.get(promo["target_app_id"], {"at": []})["at"].size(),
 	}
 	if placement != "":
-		event["placement"] = placement
+		payload["placement"] = placement
 	if element != "":
-		event["element"] = element
+		payload["element"] = element
+	_tell(type, promo, placement, element, {"shows": payload["shows"]})
 	var http := _request()
 	http.request_completed.connect(func(_r, _c, _h, _b) -> void: http.queue_free())
 	if http.request(base_url + "/api/v1/events", ["Content-Type: application/json"], HTTPClient.METHOD_POST,
-			JSON.stringify({"events": [event]})) != OK:
+			JSON.stringify({"events": [payload]})) != OK:
 		http.queue_free()
 
 
