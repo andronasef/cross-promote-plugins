@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0
+
+- `nextRewardedPromotion(screenshots: true)`: also gives an app that has no trailer, if it has screenshots. Show them full screen for 15 seconds, then give the reward and call `recordVideoComplete` as for a video. Without it nothing changes.
+
 ## 1.3.1
 
 - `setLocale(locale)`: call it when the user changes the app's language. It gets the cards and the "More from us" list in that language at once, and every later call uses it. Before, the language given to `init` stayed until the app restarted.

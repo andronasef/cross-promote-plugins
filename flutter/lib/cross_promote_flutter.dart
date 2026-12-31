@@ -198,8 +198,9 @@ class CrossPromote {
       client.startSession(cardPlacements, every: every);
 
   /// The promotion to show in place of the next rewarded ad. See [CrossPromoteClient.nextRewardedPromotion].
-  static Future<PromotionItem?> nextRewardedPromotion({int? every}) =>
-      client.nextRewardedPromotion(every: every);
+  static Future<PromotionItem?> nextRewardedPromotion(
+          {int? every, bool screenshots = false}) =>
+      client.nextRewardedPromotion(every: every, screenshots: screenshots);
 
   /// Call after a rewarded ad that was not ours.
   static Future<void> recordOtherRewardedAd() => client.recordOtherRewardedAd();

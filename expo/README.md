@@ -24,7 +24,7 @@ Not on npm. Install the built package from the GitHub release:
 
 ```bash
 npx expo install @react-native-async-storage/async-storage expo-image
-npm install https://github.com/andronasef/cross-promote-plugins/releases/download/v1.3.1/cross-promote-rn-1.3.1.tgz   # or: yarn add / bun add
+npm install https://github.com/andronasef/cross-promote-plugins/releases/download/v1.4.0/cross-promote-rn-1.4.0.tgz   # or: yarn add / bun add
 ```
 
 ---
@@ -116,9 +116,10 @@ CrossPromote.recordDismiss(where);
 AppState.addEventListener('change', (state) => state === 'active' && CrossPromote.appResumed());
 
 // Rewarded: every third one is ours. Ask early, so the video is loaded in time
-const ours = await CrossPromote.nextRewardedPromotion(); // null = show AdMob, then:
+const ours = await CrossPromote.nextRewardedPromotion(undefined, { screenshots: true }); // null = show AdMob, then:
 await CrossPromote.recordOtherRewardedAd();
-// ours: play ours.trailerUrl, recordImpression with PLACEMENT_REWARDED, then recordVideoComplete
+// ours: play ours.trailerUrl (none: show the screenshots in ours.media for 15 seconds). No × before the end.
+// Then recordImpression with PLACEMENT_REWARDED, then recordVideoComplete
 
 // "More from us" page: no limits, new order every time
 const apps = await CrossPromote.getMoreApps(); // use PLACEMENT_MORE

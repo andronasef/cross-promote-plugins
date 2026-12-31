@@ -152,7 +152,9 @@ Each folder's README has the code. Every app does the same steps:
 4. **Report** `recordImpression` when it is really seen, `recordClick` and open `click_url` on a tap,
    `recordDismiss` on the ×, and `appResumed` when the app comes back to the front.
 5. **Rewarded ads:** before each one, `nextRewardedPromotion()`. Got one: play its `trailer_url`
-   (`recordVideoStart`, then `recordVideoComplete` or `recordVideoClose`). Got none: show the ad network's, then
+   (`recordVideoStart`, then `recordVideoComplete` or `recordVideoClose`). No `trailer_url`: ask with `screenshots: true`
+   and show the app's screenshots for 15 seconds, with the same reports. No × before the end, unless the video
+   breaks. Got none: show the ad network's, then
    `recordOtherRewardedAd()`.
 6. **"More from us" page:** `getMoreApps()`, then `recordMoreOpen`. Use the placement `more`.
 7. **App Preview:** when a promotion has `trailer_first`, draw its trailer as the first picture (see above).

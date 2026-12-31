@@ -116,8 +116,8 @@ export class CrossPromote {
   }
 
   /** The promotion to show in place of the next rewarded ad, or null when it is AdMob's turn. */
-  static async nextRewardedPromotion(every?: number): Promise<PromotionItem | null> {
-    return this.client.nextRewardedPromotion(every);
+  static async nextRewardedPromotion(every?: number, options?: { screenshots?: boolean }): Promise<PromotionItem | null> {
+    return this.client.nextRewardedPromotion(every, options);
   }
 
   /** Call after a rewarded ad that was not ours. */

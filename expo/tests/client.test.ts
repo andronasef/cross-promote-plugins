@@ -351,6 +351,17 @@ describe('cross-promote-rn: CrossPromoteClient & Facade', () => {
       await client.recordOtherRewardedAd();
       expect(await client.nextRewardedPromotion()).toBeNull(); // b reached its limit, no other trailer: AdMob
     });
+
+    it('an app without a trailer is ours only with screenshots: true', async () => {
+      const media = [{ type: 'screenshot', url: 'https://cdn.test/1.png' }];
+      storage.setItem('cp_feed_v1_host', serializeCache({
+        cachedAt: Date.now(),
+        promotions: [item('bare'), item('shots', { media })].map((p) => CrossPromoteClient.normalizePromotion(p)),
+        rules: { max_shows: null, per_days: null, stop_after_click: true, card_every: 1, rewarded_every: 1 },
+      }));
+      expect(await newClient().nextRewardedPromotion()).toBeNull();
+      expect((await newClient().nextRewardedPromotion(undefined, { screenshots: true }))?.targetAppId).toBe('shots');
+    });
   });
 
   describe('show limits', () => {

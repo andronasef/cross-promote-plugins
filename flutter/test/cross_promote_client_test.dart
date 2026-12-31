@@ -359,6 +359,22 @@ void main() {
         await client.recordOtherRewardedAd();
         expect(await client.nextRewardedPromotion(), isNull); // b reached its limit, no other trailer: AdMob
       });
+
+      test('an app without a trailer is ours only with screenshots: true', () async {
+        await storage.write(
+            'cross_promote_feed_v1_host',
+            CachedFeedData.serialize(CachedFeedData(promotions: [
+              PromotionItem.fromJson(item('bare')),
+              PromotionItem.fromJson({
+                ...item('shots'),
+                'media': [
+                  {'type': 'screenshot', 'url': 'https://cdn.test/1.png'}
+                ]
+              }),
+            ], rules: const ShowRules(cardEvery: 1, rewardedEvery: 1), cachedAt: DateTime.now())));
+        expect(await newClient().nextRewardedPromotion(), isNull);
+        expect((await newClient().nextRewardedPromotion(screenshots: true))!.targetAppId, 'shots');
+      });
     });
 
     group('show limits', () {

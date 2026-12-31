@@ -244,11 +244,13 @@ export class CrossPromoteClient {
    *
    * Every Nth rewarded ad is ours (N is set in the dashboard, default 3, 0 = never; `every` overrides it), if an app with a trailer may still be shown. Calling this changes
    * nothing, so call it early and load the video. If the video fails, show AdMob; ours stays next.
+   * With `screenshots`, an app without a trailer counts too, if it has screenshots: show them for 15 seconds instead.
    */
-  async nextRewardedPromotion(every?: number): Promise<PromotionItem | null> {
+  async nextRewardedPromotion(every?: number, { screenshots = false } = {}): Promise<PromotionItem | null> {
     every ??= (await this.cachedRules())?.rewarded_every ?? 3;
     if (every <= 0 || ((await this.loadPace()).rewarded ?? 0) < every - 1) return null;
-    return (await this.getPromotions()).find((p) => p.trailerUrl) ?? null;
+    const canShow = (p: PromotionItem) => p.trailerUrl || (screenshots && p.media.some((m) => m.type === 'screenshot'));
+    return (await this.getPromotions()).find(canShow) ?? null;
   }
 
   /** Call after a rewarded ad that was not ours. */

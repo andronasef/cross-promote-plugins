@@ -27,7 +27,7 @@ dependencies:
     git:
       url: https://github.com/andronasef/cross-promote-plugins.git
       path: flutter
-      ref: v1.3.1
+      ref: v1.4.0
 ```
 
 ---
@@ -112,9 +112,10 @@ CrossPromote.recordDismiss(campaignId: p.campaignId, targetAppId: p.targetAppId,
 AppLifecycleListener(onResume: CrossPromote.appResumed);
 
 // Rewarded: every third one is ours. Ask early, so the video is loaded in time
-final ours = await CrossPromote.nextRewardedPromotion(); // null = show AdMob, then:
+final ours = await CrossPromote.nextRewardedPromotion(screenshots: true); // null = show AdMob, then:
 await CrossPromote.recordOtherRewardedAd();
-// ours: play ours.trailerUrl, recordImpression(placement: CrossPromoteClient.placementRewarded), then recordVideoComplete
+// ours: play ours.trailerUrl (none: show the screenshots in ours.media for 15 seconds). No × before the end.
+// Then recordImpression(placement: CrossPromoteClient.placementRewarded), then recordVideoComplete
 
 // "More from us" page: no limits, new order every time
 final apps = await CrossPromote.getMoreApps(); // use placement: CrossPromoteClient.placementMore

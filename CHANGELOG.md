@@ -3,6 +3,11 @@
 What each version brings to the apps that use Cross Promote, in plain words. It is the same for Flutter, Expo and
 Godot. The details for developers are in each folder's `CHANGELOG.md`.
 
+## 1.4.0 (31 December 2026)
+
+- Our ad in place of a rewarded ad no longer needs a video. An app without one shows its screenshots for 15 seconds,
+  and the user gets the same reward.
+
 ## 1.3.1 (31 December 2026)
 
 - When someone changes the app's language, the ads and the "More from us" page switch to it at once. Before, the
