@@ -31,6 +31,17 @@ class CrossPromoteClient {
   Future<Map<String, dynamic>>? _pace;
   String? _cardPlacement;
   ({DateTime at, Future<void> Function() send})? _lastClick;
+  String? _locale;
+
+  /// The language promotions are asked for when a call passes none: [setLocale]'s, or [CrossPromoteConfig.locale].
+  String? get locale => _locale ?? config.locale;
+
+  /// Call when the user changes the app's language. Later calls use it, and it gets the new language's
+  /// promotions and pictures ready at once. Then load the cards again: they come back in the new language.
+  Future<void> setLocale(String locale) {
+    _locale = locale;
+    return prefetch();
+  }
 
   CrossPromoteClient({
     required this.config,
@@ -137,7 +148,7 @@ class CrossPromoteClient {
     final cached = await _read(more);
     if (cached != null &&
         !forceRefresh &&
-        cached.locale == (locale ?? config.locale)) {
+        cached.locale == (locale ?? this.locale)) {
       final items = await _visible(cached, more);
       if (!cached.isFresh(config.cacheTtl)) {
         unawaited(_refresh(more, cached, limit: limit, locale: locale, os: os));
@@ -163,7 +174,7 @@ class CrossPromoteClient {
   /// Asks the server and saves the answer. null when that failed. Same requests at the same time are sent once.
   Future<CachedFeedData?> _refresh(bool more, CachedFeedData? cached,
       {int? limit, String? locale, String? os}) {
-    locale ??= config.locale;
+    locale ??= this.locale;
     return _refreshing['$more $limit $locale $os'] ??= () async {
       try {
         final sameLocale = cached?.locale == locale;
@@ -209,7 +220,7 @@ class CrossPromoteClient {
       final cached = await _read(more);
       final current = cached != null &&
           cached.isFresh(config.cacheTtl) &&
-          cached.locale == (locale ?? config.locale);
+          cached.locale == (locale ?? this.locale);
       final feed = current
           ? cached
           : await _refresh(more, cached, locale: locale) ?? cached;
@@ -251,7 +262,7 @@ class CrossPromoteClient {
       baseUrl: config.baseUrl,
       sourceAppId: config.sourceAppId,
       os: os ?? config.deviceOs,
-      locale: locale ?? config.locale,
+      locale: locale ?? this.locale,
       limit: limit,
       categories: config.categories,
       view: more ? 'more' : null,

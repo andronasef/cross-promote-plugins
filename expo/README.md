@@ -24,7 +24,7 @@ Not on npm. Install the built package from the GitHub release:
 
 ```bash
 npx expo install @react-native-async-storage/async-storage expo-image
-npm install https://github.com/andronasef/cross-promote-plugins/releases/download/v1.3.0/cross-promote-rn-1.3.0.tgz   # or: yarn add / bun add
+npm install https://github.com/andronasef/cross-promote-plugins/releases/download/v1.3.1/cross-promote-rn-1.3.1.tgz   # or: yarn add / bun add
 ```
 
 ---
@@ -52,6 +52,7 @@ CrossPromote.init(
   AsyncStorage // pass it, or everything is forgotten on restart
 );
 CrossPromote.prefetch(); // once per open, without waiting: promotions and images for offline use
+// When the user changes the app's language: await CrossPromote.setLocale('ar'); then reload the card
 ```
 
 ---

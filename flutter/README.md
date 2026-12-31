@@ -27,7 +27,7 @@ dependencies:
     git:
       url: https://github.com/andronasef/cross-promote-plugins.git
       path: flutter
-      ref: v1.3.0
+      ref: v1.3.1
 ```
 
 ---
@@ -53,6 +53,7 @@ void main() async {
     locale: 'en-US',                          // optional BCP-47 locale tag
   );
   unawaited(CrossPromote.prefetch()); // once per open: promotions and images for offline use
+  // When the user changes the app's language: await CrossPromote.setLocale('ar'); then reload the card
 
   runApp(const MyApp());
 }

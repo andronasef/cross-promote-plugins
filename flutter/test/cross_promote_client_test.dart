@@ -507,6 +507,16 @@ void main() {
         expect((await newClient(locale: 'fr').getPromotions()).single.title, 'ar');
       });
 
+      test('setLocale gets the new language ready, and later calls use it', () async {
+        final client = newClient();
+        expect((await client.getPromotions()).single.title, 'en');
+        await client.setLocale('ar');
+        expect(asked, ['cards', 'cards', 'more']);
+        expect((await client.getPromotions()).single.title, 'ar');
+        expect((await client.getMoreApps()).single.title, 'ar');
+        expect(asked, hasLength(3));
+      });
+
       test('the same request at the same time is sent once', () async {
         final client = newClient();
         await Future.wait([client.getPromotions(), client.getPromotions()]);

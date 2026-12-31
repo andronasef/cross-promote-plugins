@@ -450,6 +450,22 @@ describe('cross-promote-rn: CrossPromoteClient & Facade', () => {
     expect(await newClient('en', 0).getMoreApps()).toHaveLength(1);
   });
 
+  it('setLocale gets the new language ready, and later calls use it', async () => {
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      asked.push(`${url.searchParams.get('view') ?? 'cards'} ${url.searchParams.get('locale')}`);
+      return Response.json({ promotions: [{ id: 'a', target_app_id: 'a', title: url.searchParams.get('locale') }] });
+    }) as typeof fetch;
+    const client = new CrossPromoteClient({ baseUrl: 'https://promo.test', sourceAppId: 'host', locale: 'en' }, storage);
+    expect((await client.getPromotions())[0].title).toBe('en');
+    await client.setLocale('ar');
+    expect(asked).toEqual(['cards en', 'cards ar', 'more ar']);
+    expect((await client.getPromotions())[0].title).toBe('ar');
+    expect((await client.getMoreApps())[0].title).toBe('ar');
+    expect(asked).toHaveLength(3);
+  });
+
   it('saves the trailer cover only when the trailer comes first', async () => {
     const images: string[] = [];
     const feedWith = (first: boolean) =>

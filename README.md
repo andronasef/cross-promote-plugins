@@ -74,6 +74,7 @@ In Godot, which plays only Ogg Theora, show the cover with a play button that op
 ## Limits, set in the dashboard
 
 Changed in the dashboard, so they change without an app update (within a day). The plugin applies them.
+Set them once for every app on the dashboard's **Settings** page; an app can have its own values, which win.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -142,6 +143,8 @@ Each folder's README has the code. Every app does the same steps:
 
 1. **Start it** with the server address, the app's id (or its package name / bundle ID), the phone's OS and the
    app's language, a storage that survives restarts, and `onEvent`.
+   When the user changes the app's language, call `setLocale(newLanguage)` (in Godot, `refresh()` after
+   `TranslationServer.set_locale`), then load the card and the "More from us" page again: they switch at once.
 2. **Once per open:** `prefetch()` (`refresh()` in Godot) without waiting for it, then
    `startSession([...card screens])`: the screen that gets a card this time, or none.
 3. **Draw** the card on that screen. Load pictures through the same cache the plugin filled
@@ -165,11 +168,12 @@ only a hash that changes every day. There is no secret key in the apps.
 
 | Version | What changed |
 | --- | --- |
+| 1.3.1 | `setLocale` (Flutter, Expo): a language change shows at once, no restart. Godot follows the game's language (`TranslationServer`). Works with the limits for every app (server 0.7.1). |
 | 1.3.0 | Asks the server at most once a day and saves icons and screenshots, so everything shows offline. `onEvent` for the app's own analytics, with three new events: `video_start`, `video_close`, `more_open`. App Preview: `trailerFirst` and the trailer cover `trailerPosterUrl` (API v1.6, server 0.7.0); video events take a placement and `element: preview`. |
 | 1.2.0 | Cards, our video in place of rewarded ads, the "More from us" page, settings from the dashboard. |
 | 1.1.0 | First version: feed, show limits, impressions and clicks. |
 
-Details in each folder's `CHANGELOG.md`. A release is a `vX.Y.Z` tag plus a GitHub release with the packed Expo `.tgz`,
+What changed, in plain words: [CHANGELOG.md](CHANGELOG.md). Details for developers in each folder's `CHANGELOG.md`. A release is a `vX.Y.Z` tag plus a GitHub release with the packed Expo `.tgz`,
 because npm cannot install a folder of a git repo.
 
 ## License

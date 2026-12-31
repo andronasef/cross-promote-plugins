@@ -11,6 +11,7 @@ CrossPromote.base_url = "https://promo.example.com"
 CrossPromote.source_app_id = "<app id>"
 CrossPromote.event.connect(func(name, parameters): MyAnalytics.log_event(name, parameters))  # your analytics
 CrossPromote.refresh()                       # once per launch: asks the server at most once a day, saves the images
+# Promotions follow the game's language (TranslationServer). After the player changes it, call refresh() again.
 if not CrossPromote.promotions.is_empty():
 	var promo: Dictionary = CrossPromote.promotions[0]
 	# draw promo["title"], promo["tagline"], CrossPromote.image(promo["icon_url"]) (null: not saved yet), promo["media"]

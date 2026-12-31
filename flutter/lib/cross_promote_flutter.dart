@@ -101,6 +101,9 @@ class CrossPromote {
     );
   }
 
+  /// The user changed the app's language. See [CrossPromoteClient.setLocale].
+  static Future<void> setLocale(String locale) => client.setLocale(locale);
+
   /// Call once per app open: saves promotions and images for offline use. See [CrossPromoteClient.prefetch].
   static Future<void> prefetch({String? locale}) =>
       client.prefetch(locale: locale);

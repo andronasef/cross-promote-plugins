@@ -66,6 +66,11 @@ export class CrossPromote {
   }
 
   /** Call once per app open: saves promotions and images for offline use. */
+  /** The user changed the app's language: later calls use it, and its promotions and pictures get ready. */
+  static async setLocale(locale: string): Promise<void> {
+    return this.client.setLocale(locale);
+  }
+
   static async prefetch(options?: { locale?: string }): Promise<void> {
     return this.client.prefetch(options);
   }

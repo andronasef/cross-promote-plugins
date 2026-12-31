@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1
+
+- `setLocale(locale)`: call it when the user changes the app's language. It gets the cards and the "More from us" list in that language at once, and every later call uses it. Before, the language given to `init` stayed until the app restarted.
+
 ## 1.3.0
 
 - Asks the server at most once a day (`cacheTtl` default is now a day, was an hour). Every other open uses what was saved, also offline. A new language is asked for at once.

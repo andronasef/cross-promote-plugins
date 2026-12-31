@@ -289,7 +289,7 @@ export class CrossPromoteClient {
 
   private async load(more: boolean, options?: GetPromotionsOptions): Promise<PromotionItem[]> {
     const cached = await this.read(more);
-    if (cached && !options?.forceRefresh && cached.locale === (options?.locale ?? this.config.locale)) {
+    if (cached && !options?.forceRefresh && cached.locale === (options?.locale ?? this.locale)) {
       const items = await this.visible(cached, more);
       if (!this.isFresh(cached)) void this.refresh(more, cached, options);
       return items;
@@ -319,7 +319,7 @@ export class CrossPromoteClient {
     cached: CachedFeedPayload | null,
     options?: GetPromotionsOptions
   ): Promise<CachedFeedPayload | null> {
-    const locale = options?.locale ?? this.config.locale;
+    const locale = options?.locale ?? this.locale;
     const key = JSON.stringify([more, locale, options?.limit, options?.os, options?.categories]);
     let running = this.refreshing.get(key);
     if (!running) {
@@ -356,6 +356,22 @@ export class CrossPromoteClient {
     return feed;
   }
 
+  private localeOverride?: string;
+
+  /** The language promotions are asked for when a call passes none: `setLocale`'s, or the config's. */
+  get locale(): string | undefined {
+    return this.localeOverride ?? this.config.locale;
+  }
+
+  /**
+   * Call when the user changes the app's language. Later calls use it, and it gets the new language's promotions
+   * and pictures ready at once. Then load the cards again: they come back in the new language.
+   */
+  setLocale(locale: string): Promise<void> {
+    this.localeOverride = locale;
+    return this.prefetch();
+  }
+
   /**
    * Call once per app open, without waiting for it. Gets everything ready for a phone with no internet:
    * the cards, the "More from us" list, and their icons and first screenshots (with `prefetchImage`),
@@ -365,7 +381,7 @@ export class CrossPromoteClient {
     const feeds: CachedFeedPayload[] = [];
     for (const more of [false, true]) {
       const cached = await this.read(more);
-      const current = cached && this.isFresh(cached) && cached.locale === (options?.locale ?? this.config.locale);
+      const current = cached && this.isFresh(cached) && cached.locale === (options?.locale ?? this.locale);
       const feed = current ? cached : ((await this.refresh(more, cached, options)) ?? cached);
       if (feed) feeds.push(feed);
     }
@@ -394,7 +410,7 @@ export class CrossPromoteClient {
   ): Promise<{ promotions?: PromotionItem[]; rules?: ShowRules; etag?: string; notModified?: boolean }> {
     const url = buildFeedUrl(this.config.baseUrl, this.config.sourceAppId, {
       os: options?.os ?? this.config.deviceOs,
-      locale: options?.locale ?? this.config.locale,
+      locale: options?.locale ?? this.locale,
       limit: options?.limit,
       categories: options?.categories ?? this.config.categories,
       view: more ? 'more' : undefined,

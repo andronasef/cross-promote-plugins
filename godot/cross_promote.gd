@@ -169,8 +169,10 @@ func _image_path(url: String) -> String:
 	return IMAGES_DIR.path_join(url.md5_text())
 
 
+## The game's language (TranslationServer), so a game with its own language picker gets promotions in it.
+## After the player changes language, call refresh(): it asks for the new language at once.
 func _locale() -> String:
-	return OS.get_locale().replace("_", "-")
+	return TranslationServer.get_locale().replace("_", "-")
 
 
 ## Every app for a "More from us" page, in a new order each time, the closest ones first.
