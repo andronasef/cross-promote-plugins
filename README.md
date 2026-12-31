@@ -69,6 +69,11 @@ A tap on the video shows a big play/pause button and a seek bar, which hide afte
 plays at a time. The tile takes the video's shape (tall or wide). Videos are streamed, never saved; with no
 connection the card starts with the first screenshot. Report it with `recordVideoStart` / `recordVideoClose`
 with the card's placement and `element: preview`, never `recordVideoComplete` (that one is for the rewarded video).
+
+A trailer on **YouTube** (`trailer_youtube_url`) is the first picture of its card without the switch. It follows the same
+table, and a tap opens it over the whole screen, from the start, with sound. When it ends, the app's icon, name, line and
+"Download now" take its place, as at the end of the rewarded ad.
+
 In Godot, which plays only Ogg Theora, show the cover with a play button that opens the trailer, or play `trailer_youtube_url` (server 0.8.0) with a [YouTube player](https://github.com/andronasef/godot-youtube-video-player).
 
 ## Limits, set in the dashboard
@@ -156,10 +161,10 @@ Each folder's README has the code. Every app does the same steps:
    with YouTube's IFrame player, loaded with an https base URL (YouTube refuses a page without one). No video, or it did not start in a
    few seconds: ask with `screenshots: true`
    and show the app's screenshots for 20 seconds, a new one every 3, with the same reports. No × before the end, unless the video
-   breaks. Got none: show the ad network's, then
+   breaks, and no way to pause it. Then the app's icon, name, line, "Download now" and Done, which gives the reward. Got none: show the ad network's, then
    `recordOtherRewardedAd()`.
 6. **"More from us" page:** `getMoreApps()`, then `recordMoreOpen`. Use the placement `more`.
-7. **App Preview:** when a promotion has `trailer_first`, draw its trailer as the first picture (see above).
+7. **App Preview:** when a promotion has `trailer_first`, or a `trailer_youtube_url`, draw its trailer as the first picture (see above).
 
 Leave `categories` out: what an app shows is picked in the dashboard.
 
