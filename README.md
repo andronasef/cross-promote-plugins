@@ -69,7 +69,7 @@ A tap on the video shows a big play/pause button and a seek bar, which hide afte
 plays at a time. The tile takes the video's shape (tall or wide). Videos are streamed, never saved; with no
 connection the card starts with the first screenshot. Report it with `recordVideoStart` / `recordVideoClose`
 with the card's placement and `element: preview`, never `recordVideoComplete` (that one is for the rewarded video).
-In Godot, which plays only Ogg Theora, show the cover with a play button that opens the trailer, or use a video plugin.
+In Godot, which plays only Ogg Theora, show the cover with a play button that opens the trailer, or play `trailer_youtube_url` (server 0.8.0) with a [YouTube player](https://github.com/andronasef/godot-youtube-video-player).
 
 ## Limits, set in the dashboard
 
@@ -153,7 +153,7 @@ Each folder's README has the code. Every app does the same steps:
    `recordDismiss` on the ×, and `appResumed` when the app comes back to the front.
 5. **Rewarded ads:** before each one, `nextRewardedPromotion()`. Got one: play its `trailer_url`
    (`recordVideoStart`, then `recordVideoComplete` or `recordVideoClose`). No `trailer_url`: ask with `screenshots: true`
-   and show the app's screenshots for 15 seconds, with the same reports. No × before the end, unless the video
+   and show the app's screenshots for 20 seconds, a new one every 3, with the same reports. No × before the end, unless the video
    breaks. Got none: show the ad network's, then
    `recordOtherRewardedAd()`.
 6. **"More from us" page:** `getMoreApps()`, then `recordMoreOpen`. Use the placement `more`.

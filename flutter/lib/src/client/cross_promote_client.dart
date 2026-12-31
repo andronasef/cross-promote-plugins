@@ -524,7 +524,7 @@ class CrossPromoteClient {
   ///
   /// Every Nth rewarded ad is ours (N is set in the dashboard, default 3, 0 = never; [every] overrides it), if an app with a trailer may still be shown. Calling this changes
   /// nothing, so call it early and load the video. If the video fails, show AdMob; ours stays next.
-  /// With [screenshots], an app without a trailer counts too, if it has screenshots: show them for 15 seconds instead.
+  /// With [screenshots], an app without a trailer counts too, if it has screenshots: show them for 20 seconds instead.
   Future<PromotionItem?> nextRewardedPromotion(
       {int? every, bool screenshots = false}) async {
     every ??= (await _cachedRules()).rewardedEvery;

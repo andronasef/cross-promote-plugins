@@ -240,7 +240,7 @@ func start_session(card_placements: Array[String], every := -1) -> String:
 ## Every Nth rewarded ad is ours (N is set in the dashboard, default 3, 0 = never; every overrides it), if an app with a trailer may still be shown. Calling this changes
 ## nothing, so call it early and load the video. If the video fails, show AdMob; ours stays next.
 ## Godot plays only Ogg Theora by itself: an mp4 trailer needs a video plugin.
-## With screenshots, an app without a trailer counts too, if it has screenshots: show them for 15 seconds instead.
+## With screenshots, an app without a trailer counts too, if it has screenshots: show them for 20 seconds instead.
 func next_rewarded_promotion(every := -1, screenshots := false) -> Dictionary:
 	if every < 0:
 		every = int(_rules.get("rewarded_every", 3))

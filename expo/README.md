@@ -118,7 +118,7 @@ AppState.addEventListener('change', (state) => state === 'active' && CrossPromot
 // Rewarded: every third one is ours. Ask early, so the video is loaded in time
 const ours = await CrossPromote.nextRewardedPromotion(undefined, { screenshots: true }); // null = show AdMob, then:
 await CrossPromote.recordOtherRewardedAd();
-// ours: play ours.trailerUrl (none: show the screenshots in ours.media for 15 seconds). No × before the end.
+// ours: play ours.trailerUrl (none: show the screenshots in ours.media for 20 seconds, a new one every 3). No × before the end.
 // Then recordImpression with PLACEMENT_REWARDED, then recordVideoComplete
 
 // "More from us" page: no limits, new order every time

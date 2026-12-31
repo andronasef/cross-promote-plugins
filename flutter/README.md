@@ -114,7 +114,7 @@ AppLifecycleListener(onResume: CrossPromote.appResumed);
 // Rewarded: every third one is ours. Ask early, so the video is loaded in time
 final ours = await CrossPromote.nextRewardedPromotion(screenshots: true); // null = show AdMob, then:
 await CrossPromote.recordOtherRewardedAd();
-// ours: play ours.trailerUrl (none: show the screenshots in ours.media for 15 seconds). No × before the end.
+// ours: play ours.trailerUrl (none: show the screenshots in ours.media for 20 seconds, a new one every 3). No × before the end.
 // Then recordImpression(placement: CrossPromoteClient.placementRewarded), then recordVideoComplete
 
 // "More from us" page: no limits, new order every time
