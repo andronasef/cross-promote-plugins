@@ -10,7 +10,7 @@ Grow your portfolio app installs organically at **zero ad network fees** using i
 
 - **Pure Headless:** Zero opinionated UI widgets bundled. Full freedom to design native React Native components matching your app's exact design language.
 - **Works offline:** `prefetch` saves the promotions, and each app's icon and first screenshots through your image library (`prefetchImage`). It asks the server at most once a day.
-- **Your analytics:** every event also goes to `onEvent`, ready for Firebase and the others. The list is in the [main README](../README.md#events).
+- **Your analytics:** every event also goes to `onEvent`, ready for Firebase and the others. A development build (`__DEV__`) sends no events at all. The list is in the [main README](../README.md#events).
 - **Client-Side Self-Exclusion:** Defense-in-depth guarantee ensuring your host app never promotes itself (`target_app_id !== sourceAppId`).
 - **Fire-and-Forget Telemetry:** Asynchronous impression & click logging with deduplicated client event IDs that never block navigation or UI threads.
 - **Dual Casing Resilience:** Fully typed interfaces supporting both `camelCase` and `snake_case` attributes.
@@ -24,7 +24,7 @@ Not on npm. Install the built package from the GitHub release:
 
 ```bash
 npx expo install @react-native-async-storage/async-storage expo-image
-npm install https://github.com/andronasef/cross-promote-plugins/releases/download/v1.6.0/cross-promote-rn-1.6.0.tgz   # or: yarn add / bun add
+npm install https://github.com/andronasef/cross-promote-plugins/releases/download/v1.7.0/cross-promote-rn-1.7.0.tgz   # or: yarn add / bun add
 ```
 
 ---
@@ -44,6 +44,7 @@ CrossPromote.init(
   {
     baseUrl: 'https://promo.myportfolio.com', // or with /api/v1
     sourceAppId: 'app_my_rn_game',           // registered ID of this app
+    appKey: process.env.EXPO_PUBLIC_CROSS_PROMOTE_KEY, // its key, from the build; only events with it count
     deviceOs: 'ios',                         // optional 'ios' | 'android'
     locale: 'en-US',                         // optional BCP-47 locale tag
     prefetchImage: (url) => Image.prefetch(url, 'disk'), // saves icons and screenshots for offline use

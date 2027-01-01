@@ -39,8 +39,9 @@ Dashboard ──► Server ──► GET /api/v1/feed ──► Plugin ──►
    A new language is asked for at once. So a change in the dashboard reaches phones within a day.
 4. **The app shows a promotion** when the plugin says it is time, and tells the plugin when it was really seen,
    tapped or closed.
-5. **Every event goes two ways:** to the Cross Promote server for the dashboard, and to the app's own analytics
+5. **Every event of a release build goes two ways:** to the Cross Promote server for the dashboard, and to the app's own analytics
    through `onEvent`. The plugins depend on no analytics SDK.
+   A debug build sends nothing (see [App key and debug builds](#app-key-and-debug-builds)).
 
 The plugin also never shows the app itself, and remembers on the phone what each user saw, so the limits
 work without accounts.
@@ -104,10 +105,10 @@ Amplitude, Mixpanel and the others: names under 40 characters, only text and who
 | `cross_promote_click` | The user tapped it | yes |
 | `cross_promote_dismiss` | The user closed the card with the × | yes |
 | `cross_promote_quick_return` | The user came back within 5 seconds of a tap: probably an accident | yes |
-| `cross_promote_video_start` | Our video started playing (rewarded, or the card's App Preview) | no |
+| `cross_promote_video_start` | Our video started playing (rewarded, or the card's App Preview) | yes |
 | `cross_promote_video_complete` | Our video was watched to the end | yes |
-| `cross_promote_video_close` | Our video was closed, or scrolled away, before the end | no |
-| `cross_promote_more_open` | The user opened the "More from us" page | no |
+| `cross_promote_video_close` | Our video was closed, or scrolled away, before the end | yes |
+| `cross_promote_more_open` | The user opened the "More from us" page | yes |
 
 | Parameter | On | Meaning |
 | --- | --- | --- |
@@ -115,7 +116,7 @@ Amplitude, Mixpanel and the others: names under 40 characters, only text and who
 | `target_app_name` | all but `more_open` | Its title, in the language it was shown in |
 | `placement` | all | Where: the screen name, `rewarded` or `more` |
 | `element` | `click`, `quick_return`, App Preview videos | What was tapped: `button`, `icon`, `screenshot`, `preview` or `card`. `preview` on `video_start` and `video_close` of an App Preview |
-| `shows` | events sent to our server | How many times this user had seen this app |
+| `shows` | all but `more_open` | How many times this user had seen this app |
 | `seconds` | `video_close` | Seconds watched |
 | `apps` | `more_open` | Apps on the page |
 
@@ -145,11 +146,31 @@ CrossPromote.event.connect(func(name: String, parameters: Dictionary) -> void:
 
 An error in `onEvent` never stops the plugin or our own count.
 
+### App key and debug builds
+
+**App key.** Each app has its own key on its page in the dashboard. Pass it when you start the plugin: `appKey` in Flutter
+and Expo, `app_key` in Godot. The dashboard only counts events that carry the right key, so nobody else can change
+the numbers by calling the server. Events without it are kept apart and shown as a count. Cards, limits and links work
+the same with or without a key.
+
+Keep the key out of public code: pass it from the build (`--dart-define`, `EXPO_PUBLIC_...`, a file git ignores), and let
+a release build stop when it is missing. Someone patient can still take it out of the app. All they could do with it is
+spoil statistics.
+
+**Debug builds send nothing.** Ads show as usual, but no event leaves the phone, neither to our server nor to `onEvent`.
+The plugin prints one line for each instead, such as `CrossPromote: click not sent (debug build)`. It finds out by itself:
+
+| Platform | Sends only when |
+| --- | --- |
+| Flutter | `kReleaseMode` is true (so a profile build sends nothing either) |
+| Expo | `__DEV__` is not true |
+| Godot | `OS.is_debug_build()` is false: a release export. The editor and debug exports send nothing |
+
 ## Setting it up
 
 Each folder's README has the code. Every app does the same steps:
 
-1. **Start it** with the server address, the app's id (or its package name / bundle ID), the phone's OS and the
+1. **Start it** with the server address, the app's id (or its package name / bundle ID), its key, the phone's OS and the
    app's language, a storage that survives restarts, and `onEvent`.
    When the user changes the app's language, call `setLocale(newLanguage)` (in Godot, `refresh()` after
    `TranslationServer.set_locale`), then load the card and the "More from us" page again: they switch at once.
@@ -174,12 +195,14 @@ Leave `categories` out: what an app shows is picked in the dashboard.
 ## Privacy
 
 No account, no advertising id. The phone keeps what it saw. The server stores no IP address or user agent:
-only a hash that changes every day. There is no secret key in the apps.
+only a hash that changes every day. The app key says which app an event
+comes from, not which user.
 
 ## Versions
 
 | Version | What changed |
 | --- | --- |
+| 1.7.0 | `appKey` (`app_key` in Godot): only events with the app's key count (API v1.9, server 0.10.0, needed for the next point too). `video_start`, `video_close` and `more_open` also go to our server. Debug builds send no events at all. |
 | 1.6.0 | Two YouTube trailers, portrait and landscape (API v1.8, server 0.9.0), and a function that picks: `youtubeTrailer(landscape: ...)` in Flutter, `youtubeTrailer(promo, landscape)` in Expo, `CrossPromote.youtube_trailer(promo, landscape)` in Godot. |
 | 1.5.0 | `trailerYoutubeUrl` (Flutter, Expo): the video ad as a YouTube link (API v1.7, server 0.8.0). In Godot it is `trailer_youtube_url`, as before. |
 | 1.4.0 | Our rewarded ad without a video: the app's screenshots, with `nextRewardedPromotion(screenshots: true)`. |

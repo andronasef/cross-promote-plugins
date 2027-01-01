@@ -75,17 +75,17 @@ export class CrossPromote {
     return this.client.prefetch(options);
   }
 
-  /** Our video started. Goes to the app's analytics only. */
+  /** Our video started. */
   static recordVideoStart(options: VideoEventOptions): void {
     this.client.recordVideoStart(options);
   }
 
-  /** Our video was closed before the end. Goes to the app's analytics only. */
+  /** Our video was closed before the end. */
   static recordVideoClose(options: VideoEventOptions & { seconds: number }): void {
     this.client.recordVideoClose(options);
   }
 
-  /** The "More from us" page opened. Goes to the app's analytics only. */
+  /** The "More from us" page opened. */
   static recordMoreOpen(options: { apps: number }): void {
     this.client.recordMoreOpen(options);
   }

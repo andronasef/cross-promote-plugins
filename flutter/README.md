@@ -10,7 +10,7 @@ Grow your portfolio app installs organically at **zero ad network fees** using i
 
 - **Pure Headless:** Zero opinionated UI widgets bundled. Full freedom to design native Flutter widgets matching your app's exact design language.
 - **Works offline:** `prefetch` saves the promotions and each app's icon and first screenshots (in the `CachedNetworkImage` cache). It asks the server at most once a day.
-- **Your analytics:** every event also goes to `onEvent`, ready for Firebase and the others. The list is in the [main README](../README.md#events).
+- **Your analytics:** every event also goes to `onEvent`, ready for Firebase and the others. Only a release build sends events. The list is in the [main README](../README.md#events).
 - **Client-Side Self-Exclusion:** Defense-in-depth guarantee ensuring your host app never promotes itself (`target_app_id !== sourceAppId`).
 - **Fire-and-Forget Telemetry:** Asynchronous impression & click logging with deduplicated client event IDs that never block navigation or UI threads.
 - **Pinned API v1 Target:** Cleanly normalizes base URLs and connects to `/api/v1/feed` and `/api/v1/events`.
@@ -27,7 +27,7 @@ dependencies:
     git:
       url: https://github.com/andronasef/cross-promote-plugins.git
       path: flutter
-      ref: v1.6.0
+      ref: v1.7.0
 ```
 
 ---
@@ -47,6 +47,7 @@ void main() async {
   CrossPromote.init(
     baseUrl: 'https://promo.myportfolio.com', // or with /api/v1
     sourceAppId: 'app_my_flutter_game',       // registered ID of this app
+    appKey: const String.fromEnvironment('CROSS_PROMOTE_KEY'), // its key, from the build; only events with it count
     storage: PrefsStorage(),                  // your CrossPromoteStorage; the default forgets everything on restart
     onEvent: (e) => FirebaseAnalytics.instance.logEvent(name: e.name, parameters: e.parameters),
     deviceOs: 'ios',                          // optional 'ios' | 'android'

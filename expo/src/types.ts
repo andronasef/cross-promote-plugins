@@ -67,6 +67,12 @@ export interface CrossPromoteConfig {
   sourceAppId: string;
 
   /**
+   * This app's key, from its page in the dashboard. The dashboard only counts events that carry it.
+   * Pass it from the build (`EXPO_PUBLIC_...`), never write it in public code.
+   */
+  appKey?: string;
+
+  /**
    * How long saved promotions are used before asking the server again, in ms (default: a day).
    */
   cacheTtlMs?: number;
@@ -100,11 +106,11 @@ export interface CrossPromoteConfig {
   /** How many screenshots of each app to save (default: 4, what fits on a card). */
   savedScreenshots?: number;
 
-  /** Gets every event, for the analytics the app already has. The list is in the README of the plugins repo. */
+  /** Gets every event, for the analytics the app already has. Release builds only, like our own count. The list is in the README of the plugins repo. */
   onEvent?: (event: CrossPromoteEvent) => Promise<unknown> | unknown;
 }
 
-export type CrossPromoteEventType = EventType | 'video_start' | 'video_close' | 'more_open';
+export type CrossPromoteEventType = EventType;
 
 export interface CrossPromoteEvent {
   type: CrossPromoteEventType;
@@ -158,12 +164,14 @@ export interface RecordTelemetryOptions {
 /** Where our video played: the rewarded ad by default, or a card's App Preview (`element: 'preview'`). */
 export interface VideoEventOptions {
   targetAppId: string;
+  /** Found by itself when left out. */
+  campaignId?: string;
   /** The card's placement for an App Preview. Default `rewarded`. */
   placement?: string;
   element?: string;
 }
 
-export type EventType = 'impression' | 'click' | 'dismiss' | 'quick_return' | 'video_complete';
+export type EventType = 'impression' | 'click' | 'dismiss' | 'quick_return' | 'video_complete' | 'video_start' | 'video_close' | 'more_open';
 
 export interface CrossPromoteStorage {
   getItem(key: string): Promise<string | null> | string | null;

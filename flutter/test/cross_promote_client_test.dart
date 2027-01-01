@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,6 +11,8 @@ import 'package:cross_promote_flutter/cross_promote_flutter.dart';
 import 'package:cross_promote_flutter/src/storage/image_store.dart';
 
 void main() {
+  CrossPromoteClient.isRelease = true;
+
   group('CrossPromoteClient & CrossPromote Facade', () {
     late InMemoryStorage storage;
 
@@ -570,6 +573,7 @@ void main() {
         config: CrossPromoteConfig(
             baseUrl: 'https://promo.test',
             sourceAppId: 'host',
+            appKey: 'key',
             onEvent: (e) {
               events.add(e);
               throw StateError('app analytics broke');
@@ -591,6 +595,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 5));
       client.recordVideoStart(targetAppId: 'a');
       client.recordVideoClose(targetAppId: 'a', seconds: 4);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
       client.recordMoreOpen(apps: 6);
       await Future<void>.delayed(const Duration(milliseconds: 5));
       expect(events.map((e) => e.name),
@@ -599,10 +604,43 @@ void main() {
         'target_app_id': 'a', 'target_app_name': 'App A',
         'placement': 'folders', 'element': 'button', 'shows': 0,
       });
-      expect(events[2].parameters, {'target_app_id': 'a', 'target_app_name': 'App A', 'placement': 'rewarded', 'seconds': 4});
+      expect(events[2].parameters, {'target_app_id': 'a', 'target_app_name': 'App A', 'placement': 'rewarded', 'shows': 0, 'seconds': 4});
       expect(events[3].parameters, {'placement': 'more', 'apps': 6});
-      // Only the click goes to our server; the other three are for the app's analytics.
-      expect(posted, hasLength(1));
+      final sent = [for (final body in posted) (jsonDecode(body)['events'] as List).single as Map];
+      expect(sent.map((e) => e['event_type']), ['click', 'video_start', 'video_close', 'more_open']);
+      expect(sent.map((e) => e['app_key']), everyElement('key'));
+      expect(sent[2], containsPair('seconds', 4));
+      expect(sent[2], containsPair('campaign_id', 'c'));
+      expect(sent[3].keys, isNot(contains('target_app_id')));
+    });
+
+    test('a debug build shows promotions but sends no event anywhere', () async {
+      CrossPromoteClient.isRelease = kReleaseMode; // what an app gets: false in a test, as in a debug build
+      addTearDown(() => CrossPromoteClient.isRelease = true);
+      var told = 0, posted = 0;
+      final client = CrossPromoteClient(
+        config: CrossPromoteConfig(
+            baseUrl: 'https://promo.test', sourceAppId: 'host', appKey: 'key', onEvent: (_) { told++; }),
+        storage: storage,
+        httpClient: MockClient((r) async {
+          if (r.method == 'POST') posted++;
+          return http.Response(
+              jsonEncode({
+                'promotions': [
+                  {'id': 'a', 'campaign_id': 'c', 'target_app_id': 'a', 'title': 'App A', 'click_url': ''}
+                ]
+              }),
+              200);
+        }),
+      );
+      expect(await client.getPromotions(), hasLength(1));
+      client.recordImpression(campaignId: 'c', targetAppId: 'a', placement: 'folders');
+      client.recordClick(campaignId: 'c', targetAppId: 'a');
+      client.recordVideoStart(targetAppId: 'a');
+      client.recordMoreOpen(apps: 1);
+      client.appResumed();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect((told, posted), (0, 0));
     });
   });
 }

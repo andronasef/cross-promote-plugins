@@ -18,6 +18,10 @@ const PLACEMENT_REWARDED := "rewarded"
 ## This game's id in the dashboard. Its Android package name or iOS bundle ID works too.
 @export var source_app_id := ""
 
+## This game's key, from its page in the dashboard. The dashboard only counts events that carry it.
+## Set it from a file that is not in a public repo.
+@export var app_key := ""
+
 ## Leave empty: what this game shows is picked in the dashboard, and can change without an update.
 @export var categories: PackedStringArray = []
 
@@ -46,9 +50,12 @@ var _pace := {}
 var _card_placement := ""
 var _last_click := {}
 
+## Events are sent only by a release export, so our own testing never gets into the numbers.
+var _is_release := not OS.is_debug_build()
+
 signal updated
 
-## Every event, for the analytics the game already has. name is e.g. "cross_promote_click"; parameters holds only
+## Every event of a release export, for the analytics the game already has. name is e.g. "cross_promote_click"; parameters holds only
 ## text and whole numbers. The list is in the README of the plugins repo.
 signal event(name: String, parameters: Dictionary)
 
@@ -307,19 +314,19 @@ func video_completed(promo: Dictionary, placement := PLACEMENT_REWARDED) -> void
 
 
 ## Call when our video starts playing: in place of a rewarded ad by default, or as a card's App Preview
-## (pass the card's placement and element "preview"). Goes to the game's analytics only.
+## (pass the card's placement and element "preview").
 func video_started(promo: Dictionary, placement := PLACEMENT_REWARDED, element := "") -> void:
-	_tell("video_start", promo, placement, element)
+	_track(promo, "video_start", placement, element)
 
 
-## Call when our video was closed or scrolled away before the end, after seconds. Goes to the game's analytics only.
+## Call when our video was closed or scrolled away before the end, after seconds.
 func video_closed(promo: Dictionary, seconds: int, placement := PLACEMENT_REWARDED, element := "") -> void:
-	_tell("video_close", promo, placement, element, {"seconds": seconds})
+	_track(promo, "video_close", placement, element, {"seconds": seconds})
 
 
-## Call when the "More from us" page opens, listing apps apps. Goes to the game's analytics only.
+## Call when the "More from us" page opens, listing apps apps.
 func more_opened(apps: int) -> void:
-	_tell("more_open", {}, PLACEMENT_MORE, "", {"apps": apps})
+	_track({}, "more_open", PLACEMENT_MORE, "", {"apps": apps})
 
 
 func _tell(type: String, promo: Dictionary, placement := "", element := "", extra := {}) -> void:
@@ -366,21 +373,29 @@ func _save(path: String, data: Dictionary) -> void:
 		file.store_string(JSON.stringify(data))
 
 
-func _track(promo: Dictionary, type: String, placement := "", element := "") -> void:
+## The only way out for an event: to the event signal, then to our server. promo is empty for "more_open".
+func _track(promo: Dictionary, type: String, placement := "", element := "", extra := {}) -> void:
+	if not _is_release:
+		print("CrossPromote: %s not sent (debug build)" % type)
+		return
 	var payload := {
 		"event_id": "cp_%d_%06d" % [Time.get_unix_time_from_system() * 1000, randi() % 1000000],
-		"campaign_id": promo["campaign_id"],
 		"source_app_id": source_app_id,
-		"target_app_id": promo["target_app_id"],
 		"event_type": type,
 		"device_os": _os(),
-		"shows": _seen.get(promo["target_app_id"], {"at": []})["at"].size(),
 	}
+	if app_key != "":
+		payload["app_key"] = app_key
+	if promo.has("target_app_id"):
+		payload["campaign_id"] = promo["campaign_id"]
+		payload["target_app_id"] = promo["target_app_id"]
+		extra = extra.merged({"shows": _seen.get(promo["target_app_id"], {"at": []})["at"].size()})
 	if placement != "":
 		payload["placement"] = placement
 	if element != "":
 		payload["element"] = element
-	_tell(type, promo, placement, element, {"shows": payload["shows"]})
+	payload.merge(extra)
+	_tell(type, promo, placement, element, extra)
 	var http := _request()
 	http.request_completed.connect(func(_r, _c, _h, _b) -> void: http.queue_free())
 	if http.request(base_url + "/api/v1/events", ["Content-Type: application/json"], HTTPClient.METHOD_POST,

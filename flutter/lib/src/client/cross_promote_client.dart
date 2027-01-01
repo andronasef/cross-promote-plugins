@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
 
@@ -12,6 +13,10 @@ import '../storage/storage_adapter.dart';
 import '../utils/url_helper.dart';
 
 class CrossPromoteClient {
+  /// Events are sent only by a release build. Tests may turn it on.
+  @visibleForTesting
+  static bool isRelease = kReleaseMode;
+
   final CrossPromoteConfig config;
   final CrossPromoteStorage _storage;
   final http.Client _httpClient;
@@ -27,6 +32,7 @@ class CrossPromoteClient {
 
   final Map<String, Future<CachedFeedData?>> _refreshing = {};
   final Map<String, String> _names = {};
+  final Map<String, String> _campaigns = {};
   Future<SeenApps>? _seen;
   Future<Map<String, dynamic>>? _pace;
   String? _cardPlacement;
@@ -105,6 +111,7 @@ class CrossPromoteClient {
   Future<List<PromotionItem>> _visible(CachedFeedData feed, bool more) async {
     for (final promo in feed.promotions) {
       _names[promo.targetAppId] = promo.title;
+      _campaigns[promo.targetAppId] = promo.campaignId;
     }
     if (more) {
       // The user asked for this page: nothing is hidden, and each group gets a new order every time.
@@ -354,43 +361,37 @@ class CrossPromoteClient {
           placement: placement));
 
   /// Our video started playing: in place of a rewarded ad by default, or as a card's App Preview
-  /// (pass the card's [placement] and `element: 'preview'`). Goes to the app's analytics only.
+  /// (pass the card's [placement] and `element: 'preview'`). [campaignId] is found by itself when left out.
   void recordVideoStart(
-          {required String targetAppId, String? placement, String? element}) =>
-      unawaited(_tell(CrossPromoteEvent(
-          type: 'video_start',
-          targetAppId: targetAppId,
-          targetAppName: _names[targetAppId],
-          placement: placement ?? placementRewarded,
-          element: element)));
+          {required String targetAppId,
+          String? campaignId,
+          String? placement,
+          String? element}) =>
+      unawaited(_record(
+          'video_start', campaignId ?? _campaignOf(targetAppId), targetAppId,
+          placement: placement ?? placementRewarded, element: element));
 
   /// Our video was closed or scrolled away before the end, after [seconds]. Same parameters as
-  /// [recordVideoStart]. Goes to the app's analytics only.
+  /// [recordVideoStart].
   void recordVideoClose(
           {required String targetAppId,
           required int seconds,
+          String? campaignId,
           String? placement,
           String? element}) =>
-      unawaited(_tell(CrossPromoteEvent(
-          type: 'video_close',
-          targetAppId: targetAppId,
-          targetAppName: _names[targetAppId],
+      unawaited(_record(
+          'video_close', campaignId ?? _campaignOf(targetAppId), targetAppId,
           placement: placement ?? placementRewarded,
           element: element,
-          seconds: seconds)));
+          seconds: seconds));
 
-  /// The user opened the "More from us" page, listing [apps] apps. Goes to the app's analytics only.
-  void recordMoreOpen({required int apps}) => unawaited(_tell(CrossPromoteEvent(
+  /// The user opened the "More from us" page, listing [apps] apps.
+  void recordMoreOpen({required int apps}) => unawaited(_send(CrossPromoteEvent(
       type: 'more_open', placement: placementMore, apps: apps)));
 
-  /// Hands one event to [CrossPromoteConfig.onEvent]. An error there is ignored.
-  Future<void> _tell(CrossPromoteEvent event) async {
-    try {
-      await config.onEvent?.call(event);
-    } catch (_) {
-      // The app's own analytics must not stop anything
-    }
-  }
+  /// An app shown without a campaign has the campaign id `app-<its id>`.
+  String _campaignOf(String targetAppId) =>
+      _campaigns[targetAppId] ?? 'app-$targetAppId';
 
   /// Call when the app comes back to the front. Back within 5 seconds of a tap means the tap was
   /// probably an accident, and is reported as such.
@@ -411,6 +412,7 @@ class CrossPromoteClient {
     String? deviceOs,
     String? placement,
     String? element,
+    int? seconds,
   }) async {
     int? shows;
     try {
@@ -418,31 +420,55 @@ class CrossPromoteClient {
     } catch (_) {
       // A storage failure must not stop telemetry
     }
-    try {
-      await _tell(CrossPromoteEvent(
+    await _send(
+      CrossPromoteEvent(
         type: eventType,
         targetAppId: targetAppId,
         targetAppName: _names[targetAppId],
         placement: placement,
         element: element,
         shows: shows,
-      ));
+        seconds: seconds,
+      ),
+      campaignId: campaignId,
+      eventId: eventId,
+      deviceOs: deviceOs,
+    );
+  }
+
+  /// The only way out for an event: to [CrossPromoteConfig.onEvent], then to our server.
+  /// A debug or profile build sends nothing, so our own testing never gets into the numbers.
+  Future<void> _send(
+    CrossPromoteEvent event, {
+    String? campaignId,
+    String? eventId,
+    String? deviceOs,
+  }) async {
+    if (!isRelease) {
+      debugPrint('CrossPromote: ${event.type} not sent (not a release build)');
+      return;
+    }
+    try {
+      await config.onEvent?.call(event);
     } catch (_) {
-      // Never stops our own count
+      // The app's own analytics must not stop our own count
     }
     try {
       final payload = {
         'events': [
           {
             'event_id': eventId ?? generateEventId(),
-            'campaign_id': campaignId,
+            if (campaignId != null) 'campaign_id': campaignId,
             'source_app_id': config.sourceAppId,
-            'target_app_id': targetAppId,
-            'event_type': eventType,
+            if (config.appKey case final key? when key.isNotEmpty)
+              'app_key': key,
+            if (event.targetAppId case final id?) 'target_app_id': id,
+            'event_type': event.type,
             'device_os': deviceOs ?? config.deviceOs ?? 'ios',
-            if (placement != null) 'placement': placement,
-            if (element != null) 'element': element,
-            if (shows != null) 'shows': shows,
+            if (event.placement case final value?) 'placement': value,
+            if (event.element case final value?) 'element': value,
+            if (event.shows case final value?) 'shows': value,
+            if (event.seconds case final value?) 'seconds': value,
           }
         ],
       };

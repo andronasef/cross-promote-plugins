@@ -1,6 +1,6 @@
 {
   "name": "cross-promote-rn",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Headless cross-promotion SDK for React Native and Expo. Keeps promotions and their images for offline use and sends events to your own analytics too.",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

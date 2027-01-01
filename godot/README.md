@@ -9,6 +9,7 @@ One script, no UI: the game draws the card.
 ```gdscript
 CrossPromote.base_url = "https://promo.example.com"
 CrossPromote.source_app_id = "<app id>"
+CrossPromote.app_key = "<app key>"  # from a file git ignores; only events with it count
 CrossPromote.event.connect(func(name, parameters): MyAnalytics.log_event(name, parameters))  # your analytics
 CrossPromote.refresh()                       # once per launch: asks the server at most once a day, saves the images
 # Promotions follow the game's language (TranslationServer). After the player changes it, call refresh() again.

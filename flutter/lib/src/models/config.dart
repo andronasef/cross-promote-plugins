@@ -9,6 +9,10 @@ class CrossPromoteConfig {
   /// The unique registered identifier of the hosting app, used for self-exclusion.
   final String sourceAppId;
 
+  /// This app's key, from its page in the dashboard. The dashboard only counts events that carry it.
+  /// Pass it from the build (`--dart-define`), never write it in public code.
+  final String? appKey;
+
   /// How long saved promotions are used before asking the server again (default: a day).
   final Duration cacheTtl;
 
@@ -33,12 +37,13 @@ class CrossPromoteConfig {
   /// How many screenshots of each app to save (default: 4, what fits on a card).
   final int savedScreenshots;
 
-  /// Gets every event too, for the analytics the app already has.
+  /// Gets every event too, for the analytics the app already has. Release builds only, like our own count.
   final CrossPromoteEventHandler? onEvent;
 
   const CrossPromoteConfig({
     required this.baseUrl,
     required this.sourceAppId,
+    this.appKey,
     this.cacheTtl = const Duration(days: 1),
     this.deviceOs,
     this.locale,
@@ -53,6 +58,7 @@ class CrossPromoteConfig {
   CrossPromoteConfig copyWith({
     String? baseUrl,
     String? sourceAppId,
+    String? appKey,
     Duration? cacheTtl,
     String? deviceOs,
     String? locale,
@@ -66,6 +72,7 @@ class CrossPromoteConfig {
     return CrossPromoteConfig(
       baseUrl: baseUrl ?? this.baseUrl,
       sourceAppId: sourceAppId ?? this.sourceAppId,
+      appKey: appKey ?? this.appKey,
       cacheTtl: cacheTtl ?? this.cacheTtl,
       deviceOs: deviceOs ?? this.deviceOs,
       locale: locale ?? this.locale,

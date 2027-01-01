@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+
+- `CrossPromote.init({ appKey })`: the app's key from its page in the dashboard (server 0.10.0). The dashboard only counts events that carry it. Pass it from the build, never from public code.
+- No event leaves the app when `__DEV__` is true: not to our server and not to `onEvent`. One line in the log instead. Promotions still show.
+- `recordVideoStart`, `recordVideoClose` and `recordMoreOpen` also go to our server, and need server 0.10.0. The two video ones take an optional `campaignId`; without it the plugin finds it.
+
 ## 1.6.0
 
 - `trailerYoutubeLandscapeUrl`: a landscape version of the YouTube trailer (server 0.9.0), and `youtubeTrailer(promo, landscape)`, which picks the one that fits the screen or the other one when it is missing.

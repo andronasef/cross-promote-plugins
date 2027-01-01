@@ -529,15 +529,17 @@ describe('cross-promote-rn: CrossPromoteClient & Facade', () => {
 
   it('every event also goes to the app, and an error there changes nothing', async () => {
     const events: { name: string; parameters: Record<string, string | number> }[] = [];
-    let posted = 0;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const posted: any[] = [];
     globalThis.fetch = (async (_: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === 'POST') posted++;
+      if (init?.method === 'POST') posted.push(JSON.parse(String(init.body)).events[0]);
       return Response.json({ promotions: [{ id: 'a', campaign_id: 'c', target_app_id: 'a', title: 'App A' }] });
     }) as typeof fetch;
     const client = new CrossPromoteClient(
       {
         baseUrl: 'https://promo.test',
         sourceAppId: 'host',
+        appKey: 'key',
         onEvent: (e) => {
           events.push(e);
           throw new Error('app analytics broke');
@@ -550,6 +552,7 @@ describe('cross-promote-rn: CrossPromoteClient & Facade', () => {
     await Bun.sleep(5);
     client.recordVideoStart({ targetAppId: 'a' });
     client.recordVideoClose({ targetAppId: 'a', seconds: 4 });
+    await Bun.sleep(5);
     client.recordMoreOpen({ apps: 6 });
     await Bun.sleep(5);
     expect(events.map((e) => e.name)).toEqual([
@@ -558,9 +561,38 @@ describe('cross-promote-rn: CrossPromoteClient & Facade', () => {
     expect(events[0].parameters).toEqual({
       target_app_id: 'a', target_app_name: 'App A', placement: 'folders', element: 'button', shows: 0,
     });
-    expect(events[2].parameters).toEqual({ target_app_id: 'a', target_app_name: 'App A', placement: 'rewarded', seconds: 4 });
+    expect(events[2].parameters).toEqual({ target_app_id: 'a', target_app_name: 'App A', placement: 'rewarded', shows: 0, seconds: 4 });
     expect(events[3].parameters).toEqual({ placement: 'more', apps: 6 });
-    // Only the click goes to our server; the other three are for the app's analytics.
-    expect(posted).toBe(1);
+    expect(posted.map((e) => e.event_type)).toEqual(['click', 'video_start', 'video_close', 'more_open']);
+    expect(posted.every((e) => e.app_key === 'key')).toBe(true);
+    expect(posted[2]).toMatchObject({ seconds: 4, campaign_id: 'c', target_app_id: 'a' });
+    expect(posted[3].target_app_id).toBeUndefined();
+  });
+
+  it('a development build shows promotions but sends no event anywhere', async () => {
+    const dev = globalThis as { __DEV__?: boolean };
+    dev.__DEV__ = true;
+    try {
+      let told = 0;
+      let posted = 0;
+      globalThis.fetch = (async (_: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'POST') posted++;
+        return Response.json({ promotions: [{ id: 'a', campaign_id: 'c', target_app_id: 'a', title: 'App A' }] });
+      }) as typeof fetch;
+      const client = new CrossPromoteClient(
+        { baseUrl: 'https://promo.test', sourceAppId: 'host', appKey: 'key', onEvent: () => void told++ },
+        storage
+      );
+      expect(await client.getPromotions()).toHaveLength(1);
+      client.recordImpression({ campaignId: 'c', targetAppId: 'a', placement: 'folders' });
+      client.recordClick({ campaignId: 'c', targetAppId: 'a' });
+      client.recordVideoStart({ targetAppId: 'a' });
+      client.recordMoreOpen({ apps: 1 });
+      client.appResumed();
+      await Bun.sleep(20);
+      expect([told, posted]).toEqual([0, 0]);
+    } finally {
+      delete dev.__DEV__;
+    }
   });
 });

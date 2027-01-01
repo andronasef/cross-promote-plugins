@@ -3,6 +3,15 @@
 What each version brings to the apps that use Cross Promote, in plain words. It is the same for Flutter, Expo and
 Godot. The details for developers are in each folder's `CHANGELOG.md`.
 
+## 1.7.0 (2 January 2027)
+
+- The dashboard only counts what really comes from our apps. Each app has its own key, and anything without it stays
+  out of the numbers.
+- Testing an app while building it no longer adds to the numbers. The ads still show, but nothing is sent, neither to us
+  nor to the app's own analytics.
+- The dashboard now also knows when our video starts, when it is closed early and after how many seconds, and when
+  someone opens the "More from us" page.
+
 ## 1.6.0 (1 January 2027)
 
 - An app can have two YouTube trailers, one upright and one sideways. A phone held sideways gets the sideways one, and

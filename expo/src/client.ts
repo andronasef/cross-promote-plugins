@@ -1,5 +1,4 @@
 import type {
-  CrossPromoteEventType,
   EventType,
   CrossPromoteConfig,
   GetPromotionsOptions,
@@ -29,6 +28,19 @@ export const PLACEMENT_REWARDED = 'rewarded';
 type Pace = { open?: number; pick?: number; seen?: boolean; rewarded?: number };
 
 const DAY = 86_400_000;
+
+/** Set by React Native: true in a development build. */
+declare const __DEV__: boolean | undefined;
+
+interface PromoteEvent {
+  type: EventType;
+  targetAppId?: string;
+  placement?: string;
+  element?: string;
+  shows?: number;
+  seconds?: number;
+  apps?: number;
+}
 
 /**
  * The images worth saving for one app: its icon, the trailer's cover when the trailer comes first, then its first
@@ -65,6 +77,7 @@ export class CrossPromoteClient {
   private readonly paceKey: string;
   private readonly refreshing = new Map<string, Promise<CachedFeedPayload | null>>();
   private readonly names = new Map<string, string>();
+  private readonly campaigns = new Map<string, string>();
   private seen?: Promise<SeenApps>;
   private pace?: Promise<Pace>;
   private cardPlacement: string | null = null;
@@ -266,7 +279,10 @@ export class CrossPromoteClient {
 
   /** Leaves out this app itself, and apps that reached the show limit or were tapped. */
   private async visible(feed: { promotions: PromotionItem[]; rules?: ShowRules }, more: boolean): Promise<PromotionItem[]> {
-    for (const promo of feed.promotions) this.names.set(promo.targetAppId, promo.title);
+    for (const promo of feed.promotions) {
+      this.names.set(promo.targetAppId, promo.title);
+      this.campaigns.set(promo.targetAppId, promo.campaignId);
+    }
     if (more) {
       // The user asked for this page: nothing is hidden, and each group gets a new order every time.
       const items = shuffled(this.filterSelfExclusion(feed.promotions));
@@ -483,32 +499,31 @@ export class CrossPromoteClient {
 
   /**
    * Our video started playing: in place of a rewarded ad by default, or as a card's App Preview (pass the card's
-   * `placement` and `element: 'preview'`). Goes to the app's analytics only.
+   * `placement` and `element: 'preview'`).
    */
   recordVideoStart(options: VideoEventOptions): void {
-    void this.tell({ type: 'video_start', ...options, placement: options.placement ?? PLACEMENT_REWARDED });
+    this.record('video_start', this.videoEvent(options));
   }
 
-  /** Our video was closed or scrolled away before the end, after `seconds`. Goes to the app's analytics only. */
+  /** Our video was closed or scrolled away before the end, after `seconds`. */
   recordVideoClose(options: VideoEventOptions & { seconds: number }): void {
-    void this.tell({ type: 'video_close', ...options, placement: options.placement ?? PLACEMENT_REWARDED });
+    this.record('video_close', this.videoEvent(options), options.seconds);
   }
 
-  /** The user opened the "More from us" page, listing `apps` apps. Goes to the app's analytics only. */
+  /** An app shown without a campaign has the campaign id `app-<its id>`. */
+  private videoEvent(options: VideoEventOptions): RecordTelemetryOptions {
+    const { targetAppId, element } = options;
+    const campaignId = options.campaignId ?? this.campaigns.get(targetAppId) ?? `app-${targetAppId}`;
+    return { campaignId, targetAppId, element, placement: options.placement ?? PLACEMENT_REWARDED };
+  }
+
+  /** The user opened the "More from us" page, listing `apps` apps. */
   recordMoreOpen(options: { apps: number }): void {
-    void this.tell({ type: 'more_open', placement: PLACEMENT_MORE, apps: options.apps });
+    void this.send({ type: 'more_open', placement: PLACEMENT_MORE, apps: options.apps }).catch(() => {});
   }
 
   /** Hands one event to `onEvent`. An error there is ignored. */
-  private async tell(e: {
-    type: CrossPromoteEventType;
-    targetAppId?: string;
-    placement?: string;
-    element?: string;
-    shows?: number;
-    seconds?: number;
-    apps?: number;
-  }): Promise<void> {
+  private async tell(e: PromoteEvent): Promise<void> {
     if (!this.config.onEvent) return;
     const name = e.targetAppId && this.names.get(e.targetAppId);
     const parameters: Record<string, string | number> = {};
@@ -539,40 +554,49 @@ export class CrossPromoteClient {
     if (click && Date.now() - click.at < 5000) this.record('quick_return', { ...click.options, eventId: undefined });
   }
 
-  private record(eventType: EventType, options: RecordTelemetryOptions): void {
-    this.sendTelemetry(eventType, options).catch(() => {
+  private record(eventType: EventType, options: RecordTelemetryOptions, seconds?: number): void {
+    this.sendTelemetry(eventType, options, seconds).catch(() => {
       // Never throw telemetry errors to host app
     });
   }
 
-  private async sendTelemetry(eventType: EventType, params: RecordTelemetryOptions): Promise<void> {
-    const shows = await this.remember(params.targetAppId, eventType, params.placement).catch(() => {
+  private async sendTelemetry(type: EventType, params: RecordTelemetryOptions, seconds?: number): Promise<void> {
+    const { targetAppId, placement, element } = params;
+    const shows = await this.remember(targetAppId, type, placement).catch(() => {
       // A storage failure must not stop telemetry
       return undefined;
     });
-    await this.tell({
-      type: eventType,
-      targetAppId: params.targetAppId,
-      placement: params.placement,
-      element: params.element,
-      shows,
-    });
-    const url = buildEventsUrl(this.config.baseUrl);
-    const eventId = params.eventId ?? CrossPromoteClient.generateEventId();
-    const deviceOs = params.deviceOs ?? this.config.deviceOs ?? 'ios';
+    await this.send({ type, targetAppId, placement, element, shows, seconds }, params);
+  }
 
+  /**
+   * The only way out for an event: to `onEvent`, then to our server.
+   * A development build sends nothing, so our own testing never gets into the numbers.
+   */
+  private async send(
+    event: PromoteEvent,
+    { campaignId, eventId, deviceOs }: Partial<RecordTelemetryOptions> = {}
+  ): Promise<void> {
+    if (typeof __DEV__ !== 'undefined' && __DEV__) {
+      console.log(`CrossPromote: ${event.type} not sent (development build)`);
+      return;
+    }
+    await this.tell(event);
+    const url = buildEventsUrl(this.config.baseUrl);
     const payload = {
       events: [
         {
-          event_id: eventId,
-          campaign_id: params.campaignId,
+          event_id: eventId ?? CrossPromoteClient.generateEventId(),
+          campaign_id: campaignId,
           source_app_id: this.config.sourceAppId,
-          target_app_id: params.targetAppId,
-          event_type: eventType,
-          device_os: deviceOs,
-          placement: params.placement,
-          element: params.element,
-          shows,
+          app_key: this.config.appKey || undefined,
+          target_app_id: event.targetAppId,
+          event_type: event.type,
+          device_os: deviceOs ?? this.config.deviceOs ?? 'ios',
+          placement: event.placement,
+          element: event.element,
+          shows: event.shows,
+          seconds: event.seconds,
         },
       ],
     };

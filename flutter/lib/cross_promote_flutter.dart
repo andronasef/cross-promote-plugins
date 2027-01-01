@@ -40,6 +40,7 @@ class CrossPromote {
   static void init({
     required String baseUrl,
     required String sourceAppId,
+    String? appKey,
     Duration cacheTtl = const Duration(days: 1),
     String? deviceOs,
     String? locale,
@@ -55,6 +56,7 @@ class CrossPromote {
     final config = CrossPromoteConfig(
       baseUrl: baseUrl,
       sourceAppId: sourceAppId,
+      appKey: appKey,
       cacheTtl: cacheTtl,
       deviceOs: deviceOs,
       locale: locale,
@@ -169,18 +171,26 @@ class CrossPromote {
 
   /// Our video started. See [CrossPromoteClient.recordVideoStart].
   static void recordVideoStart(
-          {required String targetAppId, String? placement, String? element}) =>
+          {required String targetAppId,
+          String? campaignId,
+          String? placement,
+          String? element}) =>
       client.recordVideoStart(
-          targetAppId: targetAppId, placement: placement, element: element);
+          targetAppId: targetAppId,
+          campaignId: campaignId,
+          placement: placement,
+          element: element);
 
   /// Our video was closed early. See [CrossPromoteClient.recordVideoClose].
   static void recordVideoClose(
           {required String targetAppId,
           required int seconds,
+          String? campaignId,
           String? placement,
           String? element}) =>
       client.recordVideoClose(
           targetAppId: targetAppId,
+          campaignId: campaignId,
           seconds: seconds,
           placement: placement,
           element: element);
