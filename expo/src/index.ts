@@ -11,7 +11,7 @@ import type {
 export * from './types.js';
 export * from './url-helper.js';
 export * from './storage.js';
-export { CrossPromoteClient, PLACEMENT_MORE, PLACEMENT_REWARDED } from './client.js';
+export { CrossPromoteClient, PLACEMENT_MORE, PLACEMENT_REWARDED, youtubeTrailer } from './client.js';
 
 /**
  * Static facade for the Cross-Promote React Native & Expo SDK.

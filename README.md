@@ -74,6 +74,9 @@ A trailer on **YouTube** (`trailer_youtube_url`) is the first picture of its car
 table, and a tap opens it over the whole screen, from the start, with sound. When it ends, the app's icon, name, line and
 "Download now" take its place, as at the end of the rewarded ad.
 
+An app can have two of them: portrait (`trailer_youtube_url`) and landscape (`trailer_youtube_landscape_url`). Ask the plugin for the
+one that fits the screen (1.6.0, see the versions below); it gives the other one when that one is missing. With none, show the screenshots.
+
 In Godot, which plays only Ogg Theora, play `trailer_youtube_url` (server 0.8.0) with a [YouTube player](https://github.com/andronasef/godot-youtube-video-player). For a video inside a card use its `touches = false`, `zoom` and `cover_first`: swipes still scroll the list and a tap is the card's. The player is above the game, so hide it while anything opens over the card.
 
 ## Limits, set in the dashboard
@@ -177,6 +180,7 @@ only a hash that changes every day. There is no secret key in the apps.
 
 | Version | What changed |
 | --- | --- |
+| 1.6.0 | Two YouTube trailers, portrait and landscape (API v1.8, server 0.9.0), and a function that picks: `youtubeTrailer(landscape: ...)` in Flutter, `youtubeTrailer(promo, landscape)` in Expo, `CrossPromote.youtube_trailer(promo, landscape)` in Godot. |
 | 1.5.0 | `trailerYoutubeUrl` (Flutter, Expo): the video ad as a YouTube link (API v1.7, server 0.8.0). In Godot it is `trailer_youtube_url`, as before. |
 | 1.4.0 | Our rewarded ad without a video: the app's screenshots, with `nextRewardedPromotion(screenshots: true)`. |
 | 1.3.1 | `setLocale` (Flutter, Expo): a language change shows at once, no restart. Godot follows the game's language (`TranslationServer`). Works with the limits for every app (server 0.7.1). |

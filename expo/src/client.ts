@@ -113,6 +113,7 @@ export class CrossPromoteClient {
     );
     const trailerUrl = (raw.trailer_url ?? raw.trailerUrl ?? null) as string | null;
     const trailerYoutubeUrl = (raw.trailer_youtube_url ?? raw.trailerYoutubeUrl ?? null) as string | null;
+    const trailerYoutubeLandscapeUrl = (raw.trailer_youtube_landscape_url ?? raw.trailerYoutubeLandscapeUrl ?? null) as string | null;
     const trailerPosterUrl = (raw.trailer_poster_url ?? raw.trailerPosterUrl ?? null) as string | null;
     const trailerFirst = (raw.trailer_first ?? raw.trailerFirst) === true;
     const primary = raw.primary !== false;
@@ -138,6 +139,7 @@ export class CrossPromoteClient {
       media,
       trailerUrl,
       trailerYoutubeUrl,
+      trailerYoutubeLandscapeUrl,
       trailerPosterUrl,
       trailerFirst,
       primary,
@@ -595,4 +597,16 @@ export class CrossPromoteClient {
     await this.storage.removeItem(this.cacheKey(false));
     await this.storage.removeItem(this.cacheKey(true));
   }
+}
+
+/**
+ * The YouTube trailer that fits the screen: the landscape one when it is wider than tall, else the portrait one.
+ * When that one is missing, the other. Null when the app has none.
+ */
+export function youtubeTrailer(
+  promo: Pick<PromotionItem, 'trailerYoutubeUrl' | 'trailerYoutubeLandscapeUrl'>,
+  landscape: boolean
+): string | null {
+  const { trailerYoutubeUrl: up, trailerYoutubeLandscapeUrl: wide } = promo;
+  return (landscape ? wide ?? up : up ?? wide) ?? null;
 }

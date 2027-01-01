@@ -254,6 +254,14 @@ func next_rewarded_promotion(every := -1, screenshots := false) -> Dictionary:
 	return {}
 
 
+## The YouTube trailer that fits the screen: the landscape one when it is wider than tall, else the portrait one. When
+## that one is missing, the other. "" when the app has none.
+static func youtube_trailer(promo: Dictionary, landscape: bool) -> String:
+	var up: String = promo.get("trailer_youtube_url") if promo.get("trailer_youtube_url") is String else ""
+	var wide: String = promo.get("trailer_youtube_landscape_url") if promo.get("trailer_youtube_landscape_url") is String else ""
+	return (wide if wide else up) if landscape else (up if up else wide)
+
+
 ## Call after a rewarded ad that was not ours.
 func other_rewarded_ad_shown() -> void:
 	_pace["rewarded"] = _pace.get("rewarded", 0) + 1

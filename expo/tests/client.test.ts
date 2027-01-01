@@ -6,6 +6,7 @@ import {
   PLACEMENT_MORE,
   PLACEMENT_REWARDED,
   serializeCache,
+  youtubeTrailer,
 } from '../src/index.js';
 
 describe('cross-promote-rn: CrossPromoteClient & Facade', () => {
@@ -477,18 +478,27 @@ describe('cross-promote-rn: CrossPromoteClient & Facade', () => {
     expect(asked).toHaveLength(3);
   });
 
+  it('picks the YouTube trailer that fits the screen, or the other one', () => {
+    const [up, wide] = ['up', 'wide'];
+    expect(youtubeTrailer({ trailerYoutubeUrl: up, trailerYoutubeLandscapeUrl: wide }, true)).toBe(wide);
+    expect(youtubeTrailer({ trailerYoutubeUrl: up, trailerYoutubeLandscapeUrl: wide }, false)).toBe(up);
+    expect(youtubeTrailer({ trailerYoutubeUrl: up }, true)).toBe(up);
+    expect(youtubeTrailer({ trailerYoutubeLandscapeUrl: wide }, false)).toBe(wide);
+    expect(youtubeTrailer({}, true)).toBeNull();
+  });
+
   it('saves the trailer cover only when the trailer comes first', async () => {
     const images: string[] = [];
     const feedWith = (first: boolean) =>
       (async () =>
         Response.json({
-          promotions: [{ id: 'a', target_app_id: 'a', title: 'a', icon_url: 'icon', trailer_url: 'v.mp4', trailer_poster_url: 'cover', trailer_youtube_url: 'yt', trailer_first: first }],
+          promotions: [{ id: 'a', target_app_id: 'a', title: 'a', icon_url: 'icon', trailer_url: 'v.mp4', trailer_poster_url: 'cover', trailer_youtube_url: 'yt', trailer_youtube_landscape_url: 'wide', trailer_first: first }],
         })) as unknown as typeof fetch;
     const client = () =>
       new CrossPromoteClient({ baseUrl: 'https://promo.test', sourceAppId: 'host', cacheTtlMs: 0, prefetchImage: (url) => images.push(url) }, storage);
     globalThis.fetch = feedWith(true);
     const [promo] = await client().getPromotions();
-    expect(promo).toMatchObject({ trailerFirst: true, trailerPosterUrl: 'cover', trailerYoutubeUrl: 'yt' });
+    expect(promo).toMatchObject({ trailerFirst: true, trailerPosterUrl: 'cover', trailerYoutubeUrl: 'yt', trailerYoutubeLandscapeUrl: 'wide' });
     await client().prefetch();
     expect(images).toContain('cover');
     images.length = 0;

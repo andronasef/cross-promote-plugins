@@ -30,6 +30,8 @@ export interface PromotionItem {
    * Play it in a web view, with the screenshots when it does not start.
    */
   trailerYoutubeUrl?: string | null;
+  /** A landscape version of `trailerYoutubeUrl`, when the app has one. Use `youtubeTrailer` to pick. */
+  trailerYoutubeLandscapeUrl?: string | null;
   /** Still image shown in place of the trailer until it plays. Saved for offline use when `trailerFirst`. */
   trailerPosterUrl?: string | null;
   /**

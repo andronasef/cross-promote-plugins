@@ -77,6 +77,9 @@ class PromotionItem {
   /// Play it in a web view, with the screenshots when it does not start.
   final String? trailerYoutubeUrl;
 
+  /// A landscape version of [trailerYoutubeUrl], when the app has one. Use [youtubeTrailer] to pick.
+  final String? trailerYoutubeLandscapeUrl;
+
   /// Still image shown in place of [trailerUrl] until it plays. Saved for offline use when [trailerFirst].
   final String? trailerPosterUrl;
 
@@ -103,6 +106,7 @@ class PromotionItem {
     this.media = const [],
     this.trailerUrl,
     this.trailerYoutubeUrl,
+    this.trailerYoutubeLandscapeUrl,
     this.trailerPosterUrl,
     this.trailerFirst = false,
     this.primary = true,
@@ -110,6 +114,12 @@ class PromotionItem {
     required this.clickUrl,
     required this.storeUrls,
   });
+
+  /// The YouTube trailer that fits the screen: the landscape one when it is wider than tall, else the portrait
+  /// one. When that one is missing, the other. Null when the app has none.
+  String? youtubeTrailer({required bool landscape}) => landscape
+      ? trailerYoutubeLandscapeUrl ?? trailerYoutubeUrl
+      : trailerYoutubeUrl ?? trailerYoutubeLandscapeUrl;
 
   /// Factory constructor supporting both camelCase and snake_case API payload fields.
   factory PromotionItem.fromJson(Map<String, dynamic> json) {
@@ -134,6 +144,8 @@ class PromotionItem {
       trailerUrl: (json['trailer_url'] ?? json['trailerUrl']) as String?,
       trailerYoutubeUrl:
           (json['trailer_youtube_url'] ?? json['trailerYoutubeUrl']) as String?,
+      trailerYoutubeLandscapeUrl: (json['trailer_youtube_landscape_url'] ??
+          json['trailerYoutubeLandscapeUrl']) as String?,
       trailerPosterUrl:
           (json['trailer_poster_url'] ?? json['trailerPosterUrl']) as String?,
       trailerFirst: (json['trailer_first'] ?? json['trailerFirst']) == true,
@@ -157,6 +169,8 @@ class PromotionItem {
       if (media.isNotEmpty) 'media': [for (final m in media) m.toJson()],
       if (trailerUrl != null) 'trailer_url': trailerUrl,
       if (trailerYoutubeUrl != null) 'trailer_youtube_url': trailerYoutubeUrl,
+      if (trailerYoutubeLandscapeUrl != null)
+        'trailer_youtube_landscape_url': trailerYoutubeLandscapeUrl,
       if (trailerPosterUrl != null) 'trailer_poster_url': trailerPosterUrl,
       if (trailerFirst) 'trailer_first': true,
       if (!primary) 'primary': false,

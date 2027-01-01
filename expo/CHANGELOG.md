@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.0
+
+- `trailerYoutubeLandscapeUrl`: a landscape version of the YouTube trailer (server 0.9.0), and `youtubeTrailer(promo, landscape)`, which picks the one that fits the screen or the other one when it is missing.
+
 ## 1.5.0
 
 - `trailerYoutubeUrl`: the video ad as a YouTube link (server 0.8.0). Play it in a web view in place of a rewarded ad, and show the screenshots when it does not start.

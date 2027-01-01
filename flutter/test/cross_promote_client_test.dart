@@ -551,6 +551,18 @@ void main() {
       expect(promo(true).toJson(), containsPair('trailer_poster_url', 'cover'));
     });
 
+    test('the YouTube trailer that fits the screen, or the other one', () {
+      PromotionItem promo(String? up, String? wide) => PromotionItem.fromJson(PromotionItem.fromJson({
+            'id': 'a', 'target_app_id': 'a', 'title': 'a', 'click_url': '',
+            'trailer_youtube_url': up, 'trailer_youtube_landscape_url': wide,
+          }).toJson());
+      expect(promo('up', 'wide').youtubeTrailer(landscape: true), 'wide');
+      expect(promo('up', 'wide').youtubeTrailer(landscape: false), 'up');
+      expect(promo('up', null).youtubeTrailer(landscape: true), 'up');
+      expect(promo(null, 'wide').youtubeTrailer(landscape: false), 'wide');
+      expect(promo(null, null).youtubeTrailer(landscape: true), isNull);
+    });
+
     test('every event also goes to the app, and an error there changes nothing', () async {
       final events = <CrossPromoteEvent>[];
       final posted = <String>[];

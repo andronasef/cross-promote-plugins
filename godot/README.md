@@ -24,6 +24,7 @@ if not CrossPromote.promotions.is_empty():
 - `more_apps()`: the list for a "More from us" page, in a new order every time. Pass `CrossPromote.PLACEMENT_MORE` to `shown` and `open`.
 - `next_rewarded_promotion()`: our own video in place of every third rewarded ad. `next_rewarded_promotion(-1, true)` also gives apps without a video: show their screenshots for 20 seconds, a new one every 3. Call `other_rewarded_ad_shown()` after the others.
   Godot plays only Ogg Theora by itself, so an mp4 trailer needs a video plugin.
+- `CrossPromote.youtube_trailer(promo, landscape)`: the YouTube trailer that fits the screen, or the other one when it is missing, or `""`.
 - App Preview: when `promo["trailer_first"]` is true, the trailer is the first picture of the card. Without a video
   plugin, show `CrossPromote.image(promo["trailer_poster_url"])` (saved for offline) with a play button that opens
   `promo["trailer_url"]`. Report it with `video_started(promo, "menu", "preview")` and `video_closed(promo, seconds, "menu", "preview")`.

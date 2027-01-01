@@ -3,6 +3,11 @@
 What each version brings to the apps that use Cross Promote, in plain words. It is the same for Flutter, Expo and
 Godot. The details for developers are in each folder's `CHANGELOG.md`.
 
+## 1.6.0 (1 January 2027)
+
+- An app can have two YouTube trailers, one upright and one sideways. A phone held sideways gets the sideways one, and
+  an upright phone the upright one. When an app has only one of them, that one shows everywhere. Flutter, Expo and Godot.
+
 ## 1.5.0 (31 December 2026)
 
 - Our ad in place of a rewarded ad can play its video from YouTube in the Flutter and Expo apps too, as the Godot games
